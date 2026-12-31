@@ -705,6 +705,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../user-guide/workflow-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../user-guide/evidence-and-verification/" class="md-nav__link">
         
   
@@ -1685,6 +1713,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#optional-host-json-encoder" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Optional host JSON encoder
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#host-oci-worker-launch" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1722,6 +1761,17 @@
     <span class="md-ellipsis">
       
         Optional provider resources
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#hosted-workflow-collection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Hosted workflow collection
       
     </span>
   </a>
@@ -2105,6 +2155,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#optional-host-json-encoder" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Optional host JSON encoder
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#host-oci-worker-launch" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2142,6 +2203,17 @@
     <span class="md-ellipsis">
       
         Optional provider resources
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#hosted-workflow-collection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Hosted workflow collection
       
     </span>
   </a>
@@ -2320,7 +2392,7 @@ verification anchors or scorer authorization; import requests reject them.</p>
 <tr>
 <td><code>INVARLOCK_EXPECTED_REQUEST_DIGEST</code></td>
 <td><code>verify</code></td>
-<td>Approved normalized-request digest; required for captured evidence and when either native evidence side uses <code>llama_cpp</code></td>
+<td>Approved normalized-request digest. Required for captured evidence and when either native side uses <code>llama_cpp</code> or <code>vllm_offline</code></td>
 </tr>
 <tr>
 <td><code>INVARLOCK_VERIFIER_SIGNING_KEY</code></td>
@@ -2347,6 +2419,19 @@ both side results, signs the evidence and publishes the pack. The
 <a href="../judge-measurements/#native-local-judge-collection">inline local judge</a>
 uses a different arrangement. Its signing key is available inside the
 already running container.</p>
+<h2 id="optional-host-json-encoder">Optional host JSON encoder<a class="headerlink" href="#optional-host-json-encoder" title="Permanent link">&para;</a></h2>
+<p><code>INVARLOCK_NATIVE_CANONICAL</code> selects how the host produces canonical evidence
+bytes. Leave it unset or set it to <code>0</code> for the standard Python implementation.
+Set it to <code>1</code> before starting the process to request the separately built
+<a href="https://github.com/invarlock/invarlock/tree/main/runtime/native-canonical">native encoder</a>.
+Install it from a trusted build for the same Python interpreter and platform.
+The core wheel requires no compiler. The evaluator and the recipient choose
+their settings independently. Evidence cannot request the extension.</p>
+<p>An invalid selection, missing extension or incompatible startup probe stops
+the requested operation. The encoder can return individual values to the
+standard implementation, for example a deeply nested structure or a large
+integer. The JSON parser, canonical byte requirements, signatures, size limits
+and policy remain the same. This setting does not control model generation.</p>
 <h2 id="host-oci-worker-launch">Host OCI worker launch<a class="headerlink" href="#host-oci-worker-launch" title="Permanent link">&para;</a></h2>
 <p>When the host CLI receives a valid <code>execution.mode: run</code> request, it
 launches a worker for each side in Docker or Podman, except for the inline
@@ -2604,10 +2689,43 @@ configuration, path escape, and symbolic-link transitions fail closed.</p>
 tokenizer-support resources remain caller-controlled when they are provider
 inputs. The TensorRT-LLM runner is instead installed in and authenticated from
 the selected runtime image; a submitted request cannot replace it.</p>
+<h2 id="hosted-workflow-collection">Hosted workflow collection<a class="headerlink" href="#hosted-workflow-collection" title="Permanent link">&para;</a></h2>
+<p>Leave network access disabled for <code>hosted_chat</code> preflight, verification,
+receipt signing and reporting. These operations need no service key.
+Only an explicitly approved <a href="../cli/#hosted-workflow-collection">hosted collection stage</a>
+can send model inputs to a service and incur charges. It requires a
+separate <code>--workflow-service FILE</code> permit for the selected side and the
+following inputs in the collection process.</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Requirement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>INVARLOCK_ALLOW_NETWORK=1</code></td>
+<td>The literal value <code>1</code> and an active policy allowing network access. Other truthy values fail the hosted collector's check.</td>
+</tr>
+<tr>
+<td><code>OPENAI_API_KEY</code></td>
+<td>Required for <code>settings.service</code> set to <code>openai</code></td>
+</tr>
+<tr>
+<td><code>OPENROUTER_API_KEY</code></td>
+<td>Required for <code>settings.service</code> set to <code>openrouter</code></td>
+</tr>
+</tbody>
+</table>
+<p>Scope the network opt-in and the selected credential to that invocation.
+Keep credentials out of the plan, permit and evidence. The judge opt-in
+<code>INVARLOCK_ALLOW_JUDGE_NETWORK</code> cannot authorize a hosted deployment.
+See <a href="../../user-guide/workflow-review/#authorize-one-hosted-side">authorize one hosted side</a>
+for request limits and recovery after an uncertain call.</p>
 <h2 id="optional-judge-collection">Optional judge collection<a class="headerlink" href="#optional-judge-collection" title="Permanent link">&para;</a></h2>
 <p>The installed Inspect judge collector has a separate, explicitly budgeted hosted
-collection boundary. Native model workers remain offline. These environment
-inputs apply only when new judge ratings are collected:</p>
+collection boundary. Native model workers remain offline.</p>
 <table>
 <thead>
 <tr>

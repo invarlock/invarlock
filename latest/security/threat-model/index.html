@@ -705,6 +705,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../user-guide/workflow-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../user-guide/evidence-and-verification/" class="md-nav__link">
         
   
@@ -2832,7 +2860,7 @@ For a <a href="../../reference/evidence-sets/">combined evidence set</a>, check 
 members against the same complete runs and original cases. The composite
 result is unsigned. Reverify both members before relying on it.</p>
 <h2 id="data-flow-across-trust-boundaries">Data flow across trust boundaries<span id="trust-boundary-data-flow"></span><a class="headerlink" href="#data-flow-across-trust-boundaries" title="Permanent link">&para;</a></h2>
-<p><a href="../../assets/evidence-signer-verifier-trust.svg"><img alt="The evaluator signs the native evidence manifest. The verifier checks it against independent inputs and signs a separate receipt that can record a rejection." src="../../assets/evidence-signer-verifier-trust.svg" /></a></p>
+<p><a href="../../assets/evidence-signer-verifier-trust.svg"><img alt="The evaluator signs the native manifest. The verifier supplies independent inputs, including the request digest for llama.cpp or offline vLLM, and signs a separate receipt that can record a rejection." src="../../assets/evidence-signer-verifier-trust.svg" /></a></p>
 <ol>
 <li><strong>Evaluate.</strong> For a host-orchestrated native run, the host prepares the
    schedule. Each side runs in a separately pinned offline worker with
@@ -2867,13 +2895,14 @@ stopping rule before seeing results. Retain failed and superseded attempts.
 Use an independently selected or held-out schedule when appropriate.</p>
 <h3 id="circular-trust-anchors">Circular trust anchors<a class="headerlink" href="#circular-trust-anchors" title="Permanent link">&para;</a></h3>
 <p>A decision owner copies the signer fingerprint, policy, artifact identities,
-schedule, runtime or GGUF request digest from the pack and passes it to
+schedule, runtime or request digest from the pack and passes it to
 <code>verify</code>. A match establishes only that the pack is internally consistent.</p>
 <p>Obtain anchors from authorized configuration or another independent
-channel. Compare the signed receipt with that source. For GGUF, review
-and approve the preflight request digest before evaluation. This lets the
-verifier detect changes to the bound backend, artifact or execution
-settings even if the submitted bundle is internally consistent.</p>
+channel. Compare the signed receipt with that source. When either side uses
+<code>llama_cpp</code> or <code>vllm_offline</code>, review and approve the preflight request
+digest before evaluation. This lets the verifier detect changes to the
+bound backend, artifact or execution settings even if the submitted
+bundle is internally consistent.</p>
 <h3 id="compromised-verifier">Compromised verifier<a class="headerlink" href="#compromised-verifier" title="Permanent link">&para;</a></h3>
 <p>A compromised verifier can sign a misleading receipt or use unauthorized
 anchors. A consumer who trusts only the embedded key may accept it.</p>

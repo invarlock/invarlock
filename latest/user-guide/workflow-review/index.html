@@ -1,0 +1,3969 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Regression testing for model, prompt and runtime changes with independently verifiable results">
+      
+      
+      
+        <link rel="canonical" href="https://invarlock.github.io/invarlock/latest/user-guide/workflow-review/">
+      
+      
+        <link rel="prev" href="../schedule-and-policy/">
+      
+      
+        <link rel="next" href="../evidence-and-verification/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/invarlock-app-icon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>Review several workflows offline - InvarLock Documentation</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Sora:300,300i,400,400i,700,700i%7CJetBrains+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Sora";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#review-several-workflows-offline" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="InvarLock Documentation" class="md-header__button md-logo" aria-label="InvarLock Documentation" data-md-component="logo">
+      
+  <img src="../../assets/invarlock-mark-dark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            InvarLock Documentation
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Review several workflows offline
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+    
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/invarlock/invarlock" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    invarlock
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Overview
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../getting-started/" class="md-tabs__link">
+          
+  
+  
+  User guide
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../assurance/assurance-case/" class="md-tabs__link">
+          
+  
+  
+  Assurance
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../reference/cli/" class="md-tabs__link">
+          
+  
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../security/trust-model/" class="md-tabs__link">
+          
+  
+  
+  Security
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="InvarLock Documentation" class="md-nav__button md-logo" aria-label="InvarLock Documentation" data-md-component="logo">
+      
+  <img src="../../assets/invarlock-mark-dark.svg" alt="logo">
+
+    </a>
+    InvarLock Documentation
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/invarlock/invarlock" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    invarlock
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    User guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    User guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compare two local Hugging Face models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../captured-results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Import and verify captured results
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../hosted-service-requalification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Requalify a hosted service
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../client-handoff/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Prepare a client review package
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../modelkit-handoff/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verify a ModelKit at the point of use
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../change-scenarios/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluate a model change
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../key-management/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Manage signing keys
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../runtime-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configure runtime providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../evaluation-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write an evaluation request
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../schedule-and-policy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Set the schedule and policy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#compare-changes-over-time" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Compare changes over time
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#try-a-small-review" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Try a small review
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#approve-the-inputs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Approve the inputs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#check-resolution-and-capacity-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check resolution and capacity first
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#plan-a-hosted-deployment-offline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Plan a hosted deployment offline
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Plan a hosted deployment offline">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#use-native-functions-on-openrouter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use native functions on OpenRouter
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#authorize-one-hosted-side" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Authorize one hosted side
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#read-hosted-observations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Read hosted observations
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#collect-and-recover" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Collect and recover
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Collect and recover">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#keep-one-decision-across-volumes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Keep one decision across volumes
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#control-continuous-collection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Control continuous collection
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Control continuous collection">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#reserve-capacity-for-tool-replies" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reserve capacity for tool replies
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#choose-a-request-limit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choose a request limit
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#set-a-separate-engine-step-limit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Set a separate engine step limit
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#check-fp8-warmup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check FP8 warmup
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#drain-and-resume" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Drain and resume
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#test-batch-invariance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Test batch invariance
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#qualify-recorded-schedules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Qualify recorded schedules
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#review-answers-and-observed-behavior" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Review answers and observed behavior
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Review answers and observed behavior">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#check-decimal-boundaries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check decimal boundaries
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#run-stateful-functions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Run stateful functions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#check-projects-and-protected-observations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check projects and protected observations
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#assign-reviewers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Assign reviewers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#use-an-automatic-panel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use an automatic panel
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#require-separate-marks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Require separate marks
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#hand-off-the-review" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Hand off the review
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Hand off the review">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#explain-a-result" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Explain a result
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../evidence-and-verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verify evidence and receipts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../verification-failure-lab/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnose verification failures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Run optional diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ci-integration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verify evidence in CI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../public-evidence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Publish public evidence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshoot a comparison
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assurance
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Assurance
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/assurance-case/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assurance case
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/decision-semantics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decision rules and calculations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/pairing-and-replay/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pairing and replay
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/reproducibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reproducibility and provenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/acceptance-checklist/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Acceptance checklist
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assurance/glossary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assurance glossary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command-line interface
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/contracts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Public contracts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evaluation-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evaluation-capacity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Captured evaluation limits
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Supported evidence formats
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/acceptance-attestations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Acceptance attestations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/policy-engine-interop/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Policy engine interoperability
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evaluator-qualification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluator qualification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/api-guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Python API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/artifacts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evidence artifacts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/reports/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reports and receipts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/judge-measurements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bounded judge measurements
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/evidence-sets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Combined evidence sets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/runtime-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/runtime-security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime security API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/environment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Environment variables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/lifecycle/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation lifecycle and failures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/release-verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release and distribution verification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/documentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Documentation formats and checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Security
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../security/trust-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Trust model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../security/threat-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Threat model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../security/best-practices/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security practices
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../security/dependency-audit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dependency audit exceptions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#compare-changes-over-time" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Compare changes over time
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#try-a-small-review" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Try a small review
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#approve-the-inputs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Approve the inputs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#check-resolution-and-capacity-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check resolution and capacity first
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#plan-a-hosted-deployment-offline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Plan a hosted deployment offline
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Plan a hosted deployment offline">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#use-native-functions-on-openrouter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use native functions on OpenRouter
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#authorize-one-hosted-side" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Authorize one hosted side
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#read-hosted-observations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Read hosted observations
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#collect-and-recover" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Collect and recover
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Collect and recover">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#keep-one-decision-across-volumes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Keep one decision across volumes
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#control-continuous-collection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Control continuous collection
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Control continuous collection">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#reserve-capacity-for-tool-replies" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reserve capacity for tool replies
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#choose-a-request-limit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choose a request limit
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#set-a-separate-engine-step-limit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Set a separate engine step limit
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#check-fp8-warmup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check FP8 warmup
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#drain-and-resume" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Drain and resume
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#test-batch-invariance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Test batch invariance
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#qualify-recorded-schedules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Qualify recorded schedules
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#review-answers-and-observed-behavior" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Review answers and observed behavior
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Review answers and observed behavior">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#check-decimal-boundaries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check decimal boundaries
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#run-stateful-functions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Run stateful functions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#check-projects-and-protected-observations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check projects and protected observations
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#assign-reviewers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Assign reviewers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#use-an-automatic-panel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use an automatic panel
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#require-separate-marks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Require separate marks
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#hand-off-the-review" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Hand off the review
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Hand off the review">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#explain-a-result" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Explain a result
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="review-several-workflows-offline">Review several workflows offline<a class="headerlink" href="#review-several-workflows-offline" title="Permanent link">&para;</a></h1>
+<blockquote>
+<p><strong>User guide</strong></p>
+<p><strong>Outcome:</strong> Hand a reviewer one signed directory with separate decisions
+for the workflows affected by a model change.</p>
+<p><strong>Audience:</strong> Evaluation owners and reviewers with separate trust inputs.</p>
+<p><strong>Prerequisites:</strong> An installed core wheel, an approved case inventory,
+a collector signing key and a persistent directory. The synthetic example
+creates disposable local inputs and needs no model or container runtime.</p>
+</blockquote>
+<p>Use one plan when a change affects several kinds of work. Choose the workflows,
+metrics, grouping and rules before collection. A subject can gain on intake
+while losing an important action. Keep those findings separate.</p>
+<h2 id="compare-changes-over-time">Compare changes over time<a class="headerlink" href="#compare-changes-over-time" title="Permanent link">&para;</a></h2>
+<p>Keep a small set of unchanged cases alongside new challenges. Two deployments
+can both complete an authorized action today. Repeating that case can catch a
+later version that changes the right record but reports a stale receipt. Keep
+the final state, the answer and the actual actions available for inspection.
+Different permitted routes can reach the same result.</p>
+<p>Before comparing reviews, match each starting case, its state and references,
+the input template, required checks, scoring method and policy. Record which
+deployment and runtime settings changed. Keep the old plan, evidence, trusted
+expectations and compatible reader. A familiar case ID alone cannot establish
+equivalence. Report fresh and repeated cases separately. Repeated observations
+of the same scenario do not increase the number of independent scenarios.</p>
+<p>Choose checks that can distinguish the claims you intend to make. For example,
+test JSON validity separately from exact field values. Require the denominator
+and currency if the analysis depends on them. A wrong total alone cannot
+identify a denominator error. To assess a cited claim or a new commitment in
+a draft, <a href="#require-separate-marks">require separate marks</a> and retain the
+review evidence. Keep missed defects, false alarms and failures of previously
+working behavior visible. Compare elapsed time and tokens on comparable work
+alongside coverage, including cases with no usable result.</p>
+<p>Report gains, losses and ties within each workflow. A tie on a repeated case
+supports a narrow statement about that observed behavior. It cannot establish
+equivalence on harder inputs. A new question, grading rule or reference needs
+its own identity and an explicit decision about what can be replayed.</p>
+<h2 id="try-a-small-review">Try a small review<a class="headerlink" href="#try-a-small-review" title="Permanent link">&para;</a></h2>
+<p>Use a source checkout or tagged archive matching the installed wheel for the
+<a href="https://github.com/invarlock/invarlock/tree/main/examples/workflow_review">example files</a>.
+Run these commands in a fresh workspace. Only the generator needs the example files.
+The CLI can run anywhere.</p>
+<div class="codehilite"><pre><span></span><code>python<span class="w"> </span>examples/workflow_review/generate.py<span class="w"> </span>demo<span class="w"> </span>--selection<span class="w"> </span>intake<span class="w"> </span>actions
+invarlock<span class="w"> </span>evaluate<span class="w"> </span>demo/plan.json<span class="w"> </span>--workflow-trust<span class="w"> </span>demo/trust.json<span class="w"> </span>--preflight<span class="w"> </span>--json
+invarlock<span class="w"> </span>evaluate<span class="w"> </span>demo/plan.json<span class="w"> </span>--workflow-trust<span class="w"> </span>demo/trust.json<span class="w"> </span>--signing-key<span class="w"> </span>demo/signing.pem
+invarlock<span class="w"> </span>verify<span class="w"> </span>demo/evidence<span class="w"> </span>--trust-profile<span class="w"> </span>demo/trust.json<span class="w"> </span>--json
+invarlock<span class="w"> </span>report<span class="w"> </span>demo/evidence<span class="w"> </span>--trust-profile<span class="w"> </span>demo/trust.json<span class="w"> </span>--html<span class="w"> </span>demo/review.html<span class="w"> </span>--insights<span class="w"> </span>demo/profile.json
+</code></pre></div>
+
+<p>This gives two workflows, four pairs and eight synthetic sessions. Both action
+variants have the same opening and permissions but different state. The
+subject makes an extra permitted read. Both sides reach the goal. Expand a
+variant in the report to locate its signed observations. The fixture uses
+a must-pass rule. A pass says nothing about a small population difference.</p>
+<p>Repeat in a new directory with <code>--reject</code> or <code>--missing</code> on the generator.
+A wrong critical answer fails policy. A missing answer leaves the outcome
+unresolved. Verification succeeds for both intact packages. Removing an
+observation shard makes verification fail. See the <a href="../../reference/cli/">CLI</a>
+for exit codes.</p>
+<p>In the synthetic fixture, <code>baseline.json</code>, <code>subject.json</code> and <code>judge.json</code> map
+each slot ID to an ordered list of replies. A string finishes normally,
+even at the output limit. A JSON <code>null</code> simulates an infrastructure failure.
+For a model with <code>output</code> set to 3, use this reply to simulate a length stop.</p>
+<div class="codehilite"><pre><span></span><code><span class="p">{</span><span class="nt">&quot;finish&quot;</span><span class="p">:</span><span class="s2">&quot;length&quot;</span><span class="p">,</span><span class="nt">&quot;text&quot;</span><span class="p">:</span><span class="s2">&quot;Only three words&quot;</span><span class="p">}</span>
+</code></pre></div>
+
+<p>The partial text stays in the signed turn. It cannot invoke a tool or serve
+as a final answer. Preflight checks every scripted turn. A length reply
+must have exactly these two fields and a positive count of whitespace-separated
+tokens equal to the model's <code>output</code>. After editing a script, update its
+artifact digest in the plan and approve the revised inputs before collection.</p>
+<h2 id="approve-the-inputs">Approve the inputs<a class="headerlink" href="#approve-the-inputs" title="Permanent link">&para;</a></h2>
+<p>The example generates a v2 plan. A v2 review cannot pass with a
+missing critical subject grade, even if the workflow is descriptive.
+An observed critical failure still takes precedence. Current reports
+also flag pending critical grades on v1 reviews, which retain their
+<a href="../../reference/compatibility/#workflow-review-compatibility">original policy</a>.</p>
+<p>Review the ordered scenarios against a separately maintained list. Check every
+workflow, variant, initial state, prompt, reference, permitted operation,
+grading rule, runtime and policy. Pin the reviewed plan and inventory with
+<code>workflows.expectations(plan, collector_fingerprint)</code>. Deliver that small
+file to the recipient independently. Regenerating expectations from a
+received directory would accept omissions shared by both sides. The example
+creates its own expectations only for convenience.</p>
+<p>Use <code>scenario.unit</code> to group scenarios sharing a document, history or
+theme. Name the rationale in <code>grouping</code>. Set each workflow's metric,
+meaning, unit and direction. The supported scale is zero to one. For
+binary success every variant must pass, including across scenarios in one
+unit. Average a model judge's trials only when every trial returns a
+numeric mark. For a masked panel, use the <a href="#assign-reviewers">whole-answer decision</a>
+from agreement or adjudication. Never average reviewer ballots. Average
+rated variants within each scenario and scenarios within each unit.
+Give independent units equal weight. Additional attempts, turns, variants
+and votes never enlarge that sample.</p>
+<p>Choose <code>descriptive</code>, <code>must_pass</code> or <code>statistical</code>. A must-pass workflow
+requires the best subject outcome on every variant. Critical subject failures
+block independently, even on descriptive workflows. Statistical policies
+check the paired margin, unit count and maximum interval width. Rated policies
+can also require an absolute subject bound. The report checks the declared
+coverage floor and requires complete pairs for inference. Unresolved required
+work cannot pass. The overall rule requires every required decision to pass.
+A gain elsewhere cannot cancel a failure.</p>
+<h2 id="check-resolution-and-capacity-first">Check resolution and capacity first<a class="headerlink" href="#check-resolution-and-capacity-first" title="Permanent link">&para;</a></h2>
+<p>Before loading a model, check the approved plan's byte budget.</p>
+<div class="codehilite"><pre><span></span><code>invarlock<span class="w"> </span>evaluate<span class="w"> </span>demo/plan.json<span class="w"> </span>--workflow-trust<span class="w"> </span>demo/trust.json<span class="w"> </span>--workflow-stage<span class="w"> </span>storage<span class="w"> </span>--json
+</code></pre></div>
+
+<p>Compare <code>projected_bytes</code> with <code>package_limit</code> and
+<code>projected_journal_bytes</code> with <code>journal_limit</code>. Keep space for both
+directories and any copies. A warning calls for a new sizing decision.
+These estimates cannot establish available disk space, GPU headroom or
+token counts. Runtime metadata can exceed the estimated header. Collection
+checks that extra space against the journal and page budgets before
+admission. Expanded checkpoints can also grow when text requires JSON
+escaping. Test representative answers before committing to a long run.</p>
+<p>Run preflight on both deployments. Read the rendered opening
+counts, output reserves, headroom, active token limit, storage warning and
+session deadline. Each forecast lists the planned scenarios, independent
+units, pairs, sessions and trial slots. Preflight checks the declared judge
+and software artifacts. For isolated functions it also runs a known
+example in each selected language. Synthetic counts use whitespace and message overhead.
+Local vLLM preflight uses each pinned chat tokenizer in an offline worker.
+For <a href="#plan-a-hosted-deployment-offline">hosted chat</a>, the count and digest
+describe the encoded request instead.
+For local tokenizers, preflight and collection each require identical
+opening messages to have the same token count and digest. Collection
+checks counts before dispatch and includes authenticated completions
+when resuming, even after a gap in continuous scheduling. The same check
+precedes grading, masking and assessment export from a journal. A failed count
+check can leave an unresolved batch admission. Keep the original journal
+and follow the declared retry policy. The two deployments may use different
+tokenizers. Collection does not compare against an earlier preflight.
+These checks cannot establish repeatable generation. Later turns require
+a fresh admission check.
+Frozen answers determine judge context.
+Weight bytes alone cannot predict accelerator fit. Measure cache and workspace
+memory on the exact runtime before scaling.</p>
+<p>For a tool plan, add <code>--probe-tool-turn</code> to the workflow <code>--preflight</code>
+command. Each native deployment renders three synthetic continuations
+twice each. The plan system prompt and synthetic opening stay fixed.
+One continuation changes only the assistant's requested key. Another
+changes only the returned observation. Each count must fit context with
+the output reserve. Repeated counts and token digests must agree, and
+the three different histories must produce distinct token digests.
+This catches some templates that drop a message and tokenizers that map
+different text to the same IDs.</p>
+<p>The option requires a native deployment, an enabled tool call and
+at least one generated token beyond the next full output reserve on
+each native side. That minimum rules out a guaranteed stop after the
+first call. It cannot establish that a particular call will fit.
+The <code>later_turns</code> field names the checked sides. Scripted sides are
+skipped. The check uses no case state, operator handler or generation.
+Opening statistics, planned sessions and signed evidence exclude it.
+It tests only these examples. Check actual call sizes, longer histories
+and task-specific tool support separately.</p>
+<p>Each deployment's <code>max_generated_tokens</code> covers one attempt at every planned
+position. A fixed input reserves one response. With tools, allow up to one
+response per permitted call plus a final response, capped by the session
+token limit. Actual context, byte and time limits can reduce output.
+Budget retries and judging separately. Scheduled ballot slots contribute
+to <code>trials</code> even when the plan has no model judge.</p>
+<p>Preflight checks deployments in order by default. On a host with enough
+RAM and storage bandwidth for both CPU workers, add <code>--parallel-preflight</code>
+to the <code>--preflight</code> command. The two deployment checks overlap after
+the software and judge checks. Each side still checks its configuration
+and counts every opening. A failure aborts the forecast. A worker
+already processing a page can take up to its normal timeout to drain.</p>
+<p>For continuous deployments, token counts travel in ordered groups of up
+to 64 inputs within the worker frame limit. Fast tokenizers can process
+the preflight group together without padding or truncation. Each input
+retains its own count and token digest. Generation concurrency, session
+boundaries and the number of signed checkpoints stay independent of
+these groups.</p>
+<p>For bounded ratings, <code>fixed-benchmark-hoeffding-v1</code> uses the raw paired
+half-width <code>sqrt(2 ln(2 family / alpha) / units)</code> before clipping and outward
+rounding. Reserve two claims per rated workflow. With alpha 0.05 and family
+two, 144 independent units give about 0.247 and 12 give 0.855. Raw half-widths
+of 0.05 and 0.03 would need 3,506 and 9,738 units respectively. Seven rated
+workflows in one family need at least 14 claims, giving about 0.296 at 144.
+For ratings, preflight checks a hypothetical zero paired effect. Its
+<code>zero_effect_interval</code> uses the same support limits and outward rounding
+as replay. Read <code>precision_status</code> for the margin, width and unit count
+after these adjustments. Preflight also gives <code>raw_precision_status</code>,
+the unadjusted check retained as <code>precision_status</code> in signed profiles.
+Neither forecast tests an absolute subject requirement, critical cases
+or coverage. Leave an unresolved margin exploratory.
+Do not add cases or widen margins after looking at results.</p>
+<p>Binary outcomes use the paired Newcombe interval and the exact McNemar
+diagnostic. Width depends on the observed pairs. These are per-workflow
+95% intervals with no joint binary coverage claim. Under independent common-rate
+sampling, zero breaks in 144 eligible draws gives a one-sided 95% exact
+upper bound of about 2.06% from <code>1 - 0.05^(1/144)</code>. Reaching 1% would take
+299 clean draws. This probability interpretation does not apply to a fixed
+curated suite or dependent cases.</p>
+<h2 id="plan-a-hosted-deployment-offline">Plan a hosted deployment offline<a class="headerlink" href="#plan-a-hosted-deployment-offline" title="Permanent link">&para;</a></h2>
+<p>Use <code>hosted_chat</code> for the baseline, the subject or both. Each hosted side
+requires a separate collection command. A judge must use a different
+supported provider. Use a v2 plan with <code>checkpoint_encoding</code> set to
+<code>replies-v1</code>. The entire plan requires <code>limits.attempts = 1</code> and
+<code>limits.unresolved = "stop"</code>. Hosted collection uses ordinary checkpoint
+pages with <code>batch_size</code> from 1 to 16. Reserve <code>output</code> below <code>context</code> and
+set <code>batch_tokens</code> at least as large as <code>context</code>.</p>
+<p>Run this Python example from the matching source archive. It replaces
+the long example prompt with a short simulated task. The baseline stays
+scripted. The subject uses fictional model IDs. This only runs local
+preflight and prints a sample permit. It needs no service credentials
+and deletes the disposable inputs on exit.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">tempfile</span><span class="w"> </span><span class="kn">import</span> <span class="n">TemporaryDirectory</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">examples.workflow_review.generate</span><span class="w"> </span><span class="kn">import</span> <span class="n">generate</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">invarlock</span><span class="w"> </span><span class="kn">import</span> <span class="n">workflows</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.workflows.contracts</span><span class="w"> </span><span class="kn">import</span> <span class="n">digest</span><span class="p">,</span> <span class="n">encode</span><span class="p">,</span> <span class="n">read</span>
+
+<span class="n">settings</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">&quot;profile&quot;</span><span class="p">:</span> <span class="s2">&quot;chat-completions-v1&quot;</span><span class="p">,</span> <span class="s2">&quot;service&quot;</span><span class="p">:</span> <span class="s2">&quot;openai&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;request_model&quot;</span><span class="p">:</span> <span class="s2">&quot;example-chat&quot;</span><span class="p">,</span> <span class="s2">&quot;response_model&quot;</span><span class="p">:</span> <span class="s2">&quot;example-chat-1&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;route&quot;</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span> <span class="s2">&quot;response_provider&quot;</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span> <span class="s2">&quot;reasoning&quot;</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="s2">&quot;input_overhead&quot;</span><span class="p">:</span> <span class="mi">64</span><span class="p">,</span> <span class="s2">&quot;max_request_bytes&quot;</span><span class="p">:</span> <span class="mi">4096</span><span class="p">,</span>
+    <span class="s2">&quot;max_response_bytes&quot;</span><span class="p">:</span> <span class="mi">8192</span><span class="p">,</span> <span class="s2">&quot;timeout_seconds&quot;</span><span class="p">:</span> <span class="mi">20</span><span class="p">,</span>
+<span class="p">}</span>
+<span class="k">with</span> <span class="n">TemporaryDirectory</span><span class="p">()</span> <span class="k">as</span> <span class="n">tmp</span><span class="p">:</span>
+    <span class="n">path</span><span class="p">,</span> <span class="n">trust</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">generate</span><span class="p">(</span>
+        <span class="n">Path</span><span class="p">(</span><span class="n">tmp</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">(),</span> <span class="n">selection</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;actions&quot;</span><span class="p">],</span> <span class="n">variants</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">batch_size</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">compact</span><span class="o">=</span><span class="kc">True</span>
+    <span class="p">)</span>
+    <span class="n">plan</span> <span class="o">=</span> <span class="n">read</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
+    <span class="n">case</span> <span class="o">=</span> <span class="n">plan</span><span class="p">[</span><span class="s2">&quot;workflows&quot;</span><span class="p">][</span><span class="mi">0</span><span class="p">][</span><span class="s2">&quot;scenarios&quot;</span><span class="p">][</span><span class="mi">0</span><span class="p">][</span><span class="s2">&quot;variants&quot;</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span>
+    <span class="k">case</span><span class="p">[</span><span class="s2">&quot;prompt&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;Copy requested to confirmed with get and set. Reply done.&quot;</span>
+    <span class="n">plan</span><span class="p">[</span><span class="s2">&quot;limits&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">attempts</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">unresolved</span><span class="o">=</span><span class="s2">&quot;stop&quot;</span><span class="p">,</span> <span class="n">calls</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">turns</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
+    <span class="n">plan</span><span class="p">[</span><span class="s2">&quot;subject&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
+        <span class="n">provider</span><span class="o">=</span><span class="s2">&quot;hosted_chat&quot;</span><span class="p">,</span> <span class="n">model</span><span class="o">=</span><span class="s2">&quot;example&quot;</span><span class="p">,</span> <span class="n">revision</span><span class="o">=</span><span class="s2">&quot;trial-1&quot;</span><span class="p">,</span>
+        <span class="n">settings</span><span class="o">=</span><span class="n">settings</span><span class="p">,</span> <span class="n">artifact</span><span class="o">=</span><span class="n">digest</span><span class="p">(</span><span class="n">settings</span><span class="p">),</span> <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+        <span class="n">context</span><span class="o">=</span><span class="mi">8192</span><span class="p">,</span> <span class="n">batch_tokens</span><span class="o">=</span><span class="mi">8192</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="mi">128</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="n">path</span><span class="o">.</span><span class="n">write_bytes</span><span class="p">(</span><span class="n">encode</span><span class="p">(</span><span class="n">plan</span><span class="p">))</span>
+    <span class="n">trust</span><span class="o">.</span><span class="n">write_bytes</span><span class="p">(</span><span class="n">encode</span><span class="p">(</span><span class="n">workflows</span><span class="o">.</span><span class="n">expectations</span><span class="p">(</span><span class="n">plan</span><span class="p">,</span> <span class="n">read</span><span class="p">(</span><span class="n">trust</span><span class="p">)[</span><span class="s2">&quot;signer&quot;</span><span class="p">])))</span>
+    <span class="n">side</span> <span class="o">=</span> <span class="n">workflows</span><span class="o">.</span><span class="n">preflight</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">trust</span><span class="p">)[</span><span class="s2">&quot;deployments&quot;</span><span class="p">][</span><span class="s2">&quot;subject&quot;</span><span class="p">]</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">side</span><span class="p">[</span><span class="s2">&quot;input_count_method&quot;</span><span class="p">],</span> <span class="n">side</span><span class="p">[</span><span class="s2">&quot;max_calls&quot;</span><span class="p">])</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">side</span><span class="p">[</span><span class="s2">&quot;opening_request_bytes&quot;</span><span class="p">],</span> <span class="n">side</span><span class="p">[</span><span class="s2">&quot;input_tokens&quot;</span><span class="p">])</span>
+    <span class="n">permit</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s2">&quot;format&quot;</span><span class="p">:</span> <span class="s2">&quot;invarlock/workflow-service-permit-v1&quot;</span><span class="p">,</span>
+        <span class="s2">&quot;plan&quot;</span><span class="p">:</span> <span class="n">digest</span><span class="p">(</span><span class="n">plan</span><span class="p">),</span> <span class="s2">&quot;side&quot;</span><span class="p">:</span> <span class="s2">&quot;subject&quot;</span><span class="p">,</span> <span class="s2">&quot;max_calls&quot;</span><span class="p">:</span> <span class="mi">3</span><span class="p">,</span>
+    <span class="p">}</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">encode</span><span class="p">(</span><span class="n">permit</span><span class="p">)</span><span class="o">.</span><span class="n">decode</span><span class="p">())</span>
+</code></pre></div>
+
+<p>Expect <code>request_bytes_plus_overhead 3</code>, then <code>441 505</code> and the permit JSON.
+The 441-byte request plus <code>input_overhead</code> of 64 gives an estimate of 505
+input tokens. For multiple openings, <code>opening_request_bytes</code> sums the
+encoded bodies and <code>largest_request_bytes</code> gives the largest. Preflight
+adds the allowance once per request and reserves space for the output.
+Each later turn repeats the check with the actual visible history.
+This proxy cannot guarantee tokenization, context fit or service availability.
+Local checks do not qualify either endpoint.</p>
+<p>Keep every settings field shown above. For <code>openai</code>, keep <code>route</code> and
+<code>response_provider</code> null. For <code>openrouter</code>, pin one provider slug in
+<code>route</code> and the exact returned provider name in <code>response_provider</code>.
+Use explicit model IDs without automatic routing or fallback. The response
+model must match <code>response_model</code> exactly. The <code>chat-completions-v1</code> profile
+accepts one non-streaming text completion with reported token usage.
+It rejects
+custom endpoints, redirects and provider-native tool calls. Set
+<code>reasoning</code> to null to omit the parameter, or select
+<code>none</code>, <code>low</code>, <code>medium</code> or <code>high</code> only where supported. The required zero
+seed is never sent. Use 1–65,536 for the input allowance, 1,024–1,048,576
+request bytes, 1,024–4,194,304 response bytes and a timeout of 1–600 seconds.</p>
+<h3 id="use-native-functions-on-openrouter">Use native functions on OpenRouter<a class="headerlink" href="#use-native-functions-on-openrouter" title="Permanent link">&para;</a></h3>
+<p>Select <code>openrouter-tools-v1</code> for a fixed prompt or for typed <code>tools.functions</code>
+with a local simulator. Keep the byte limits, overhead and timeout above.
+Update the other settings before computing <code>artifact</code> and freezing the
+plan. The provider, prices and model IDs below are illustrative.</p>
+<div class="codehilite"><pre><span></span><code><span class="n">settings</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
+    <span class="n">profile</span><span class="o">=</span><span class="s2">&quot;openrouter-tools-v1&quot;</span><span class="p">,</span> <span class="n">service</span><span class="o">=</span><span class="s2">&quot;openrouter&quot;</span><span class="p">,</span>
+    <span class="n">request_model</span><span class="o">=</span><span class="s2">&quot;example/chat&quot;</span><span class="p">,</span> <span class="n">response_model</span><span class="o">=</span><span class="s2">&quot;example/chat&quot;</span><span class="p">,</span>
+    <span class="n">route</span><span class="o">=</span><span class="s2">&quot;example/fp8&quot;</span><span class="p">,</span> <span class="n">response_provider</span><span class="o">=</span><span class="s2">&quot;Example&quot;</span><span class="p">,</span> <span class="n">reasoning</span><span class="o">=</span><span class="s2">&quot;none&quot;</span><span class="p">,</span>
+    <span class="n">max_call_metadata_bytes</span><span class="o">=</span><span class="mi">2048</span><span class="p">,</span>
+    <span class="n">routing</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;quantization&quot;</span><span class="p">:</span> <span class="s2">&quot;fp8&quot;</span><span class="p">,</span> <span class="s2">&quot;max_price&quot;</span><span class="p">:</span> <span class="p">{</span><span class="s2">&quot;prompt&quot;</span><span class="p">:</span> <span class="mf">1.25</span><span class="p">,</span> <span class="s2">&quot;completion&quot;</span><span class="p">:</span> <span class="mi">3</span><span class="p">}},</span>
+<span class="p">)</span>
+</code></pre></div>
+
+<p>Prices are ceilings in USD per million tokens. The per-request fee limit
+is zero. Set <code>quantization</code> to null to omit the filter. The request pins
+the same single route in <code>only</code> and <code>order</code>, requires parameter support,
+disables fallback and requests the default tier. Check actual service
+support and reconcile charges separately. A routing request cannot prove
+the underlying precision.</p>
+<p>Only function declarations travel with the original opening. Preflight
+rejects parameter names that the service transport treats as credential
+fields, including <code>authorization</code>. Each turn
+allows one function call or a text answer. The local simulator checks
+arguments and permissions before an effect. The next request carries
+the exact call and its matching tool observation. A text answer that
+looks like a call has no effect. A call may carry a short visible
+explanation. Only a separate terminal answer is graded as the final
+response. Parallel calls stop collection. Set <code>batch_size</code> to 1 for one
+outstanding session.</p>
+<p>The example allows 2,048 bytes of <a href="../../reference/contracts/#hosted-workflow-deployments">encoded metadata</a>
+per call within an 8,192-byte response limit. This accommodates a
+1,200-byte metadata object that would exceed the default.
+Storage preflight reserves 1,280 more bytes per possible tool turn than
+the 768-byte default. The local limit leaves <code>limits.bytes</code>, reported
+usage and grading unchanged. For a previously approved plan, follow the
+<a href="../../reference/compatibility/#workflow-review-compatibility">verifier and approval steps</a>
+before collecting again.</p>
+<h3 id="authorize-one-hosted-side">Authorize one hosted side<a class="headerlink" href="#authorize-one-hosted-side" title="Permanent link">&para;</a></h3>
+<p><strong>Collection sends data off the host and can incur charges.</strong> Before
+opting in, approve the service, route, data rights and retention terms
+for the system prompt, user inputs, tool declarations, assistant replies
+and simulated observations. Native function messages include tool call IDs. Tools
+run locally. Check current model support, rates and quotas. Set a spending
+ceiling and independent billing controls, including for unsuccessful calls.
+The owner is responsible for charges. A call limit cannot enforce a
+currency budget.</p>
+<p>After independent plan and signer approval, supply a separate operator JSON
+file of up to 4,096 bytes with exactly the four permit fields above. Bind <code>plan</code> to
+<code>digest(plan)</code> and <code>side</code> to the selected deployment. The integer
+<code>max_calls</code> must cover at least the preflight maximum for that entire side,
+even with a batch limit or a partial journal. Count one request per fixed
+variant and <code>limits.calls + 1</code> per tool variant, allowing a final reply.
+The example reserves two tool calls and a final reply. Prepare a new
+permit and trust inputs for any changed plan.</p>
+<p>Only for separately approved live collection, the process needs
+<code>INVARLOCK_ALLOW_NETWORK=1</code>, a network policy allowing access and the
+matching <code>OPENAI_API_KEY</code> or <code>OPENROUTER_API_KEY</code> in its environment.
+Keep credentials outside the plan, permit and evidence. With the approved
+plan, <code>--workflow-trust</code> and <code>--signing-key</code>, use one of these option pairs
+per invocation of <code>invarlock evaluate</code>.</p>
+<ul>
+<li><code>--workflow-stage baseline --workflow-service baseline-permit.json</code></li>
+<li><code>--workflow-stage subject --workflow-service subject-permit.json</code></li>
+</ul>
+<p>The corresponding Python call is
+<code>workflows.collect(path, trust, key, journal, "subject", service=Path("subject-permit.json"))</code>.
+Omit the permit for local stages, preflight, publication and recipient
+commands. A clean pause can resume from authenticated completed pages.
+There are no automatic retries or provider fallbacks. On a transport or
+measurement fault, stop and preserve the journal. Outstanding requests
+may have incurred charges. An unresolved signed start blocks retry.
+Reconcile provider records and obtain fresh approval before starting a
+separate run.</p>
+<p>If a hosted page fails during collection, the collector drains requests
+already in flight. When it can still write, it signs a private
+<code>.interrupted</code> file beside the matching <code>.start</code>. This file ties attempted
+turns to their request digests. It can include normalized replies and
+reported usage from a completed sibling or an earlier turn. Keep it
+private. Invalid responses and transport errors carry a status without
+raw service diagnostics. A process or disk failure can leave the start
+alone. Neither file can complete a page, supply a grade or justify another
+request. The permit limits one collection against its journal. Reusing a
+permit with a new journal can incur duplicate charges.</p>
+<h3 id="read-hosted-observations">Read hosted observations<a class="headerlink" href="#read-hosted-observations" title="Permanent link">&para;</a></h3>
+<p>The artifact digest identifies the declared settings. Model and revision
+are owner labels. Offline replay rebuilds each request from the visible
+history and checks its digest without service access. The signed record
+includes answers, reported usage and digests of the response body and
+completion ID. The raw body and ID are absent, so reviewers rely on the
+collector for those observations. Verification cannot authenticate hidden
+weights, establish independent service provenance or promise repeatability.</p>
+<p>Read <code>service_reported_turns</code>, <code>service_withheld_turns</code> (local context
+refusals) and <code>service_unknown_turns</code> (no usage observation) in the
+hosted variant and workflow counts. Token totals include only reported
+usage and are null when none was observed. A returned turn can consume
+tokens without earning a grade. In <code>explanation.paired_usage</code>, hosted
+entries use <code>token_basis</code> of <code>service_reported</code> and <code>clock</code> of <code>client_wall</code>.
+Summed request time can overlap. Counts and timings may differ in meaning
+across providers. <code>billed_cost</code> remains null.</p>
+<h2 id="collect-and-recover">Collect and recover<a class="headerlink" href="#collect-and-recover" title="Permanent link">&para;</a></h2>
+<p>For a larger review omit <code>--selection</code>. Use a new run directory.
+Keep the journal and signing key on the host outside all worker mounts.</p>
+<p>For local plans with no stage selected, <code>evaluate</code> binds the approved
+plan and collector from preflight through publication. It rereads both
+files before each stage. If their bytes are unchanged, the command reuses the completed
+plan checks. Before checks and judging it rereads the signed deployment
+pages and admissions under the journal lock. For unchanged files and
+matching jobs it can reuse the previously validated answers in memory.
+Pages with operator simulators or external assessments always replay
+in full. Each stage still checks capacity. Publication independently
+verifies the signed journal and exported evidence. With separate commands,
+provide the same independently approved trust file each time. A standalone
+preflight does not reserve the signer for a later command.</p>
+<div class="codehilite"><pre><span></span><code>python<span class="w"> </span>examples/workflow_review/generate.py<span class="w"> </span>run<span class="w"> </span>--batch-size<span class="w"> </span><span class="m">4</span>
+invarlock<span class="w"> </span>evaluate<span class="w"> </span>run/plan.json<span class="w"> </span>--workflow-trust<span class="w"> </span>run/trust.json<span class="w"> </span>--preflight
+invarlock<span class="w"> </span>evaluate<span class="w"> </span>run/plan.json<span class="w"> </span>--workflow-trust<span class="w"> </span>run/trust.json<span class="w"> </span>--signing-key<span class="w"> </span>run/signing.pem<span class="w"> </span>--workflow-stage<span class="w"> </span>baseline<span class="w"> </span>--max-batches<span class="w"> </span><span class="m">1</span>
+<span class="k">for</span><span class="w"> </span>stage<span class="w"> </span><span class="k">in</span><span class="w"> </span>baseline<span class="w"> </span>subject<span class="w"> </span>checks<span class="w"> </span>judge<span class="w"> </span>publish
+<span class="k">do</span>
+<span class="w">  </span>invarlock<span class="w"> </span>evaluate<span class="w"> </span>run/plan.json<span class="w"> </span>--workflow-trust<span class="w"> </span>run/trust.json<span class="w"> </span>--signing-key<span class="w"> </span>run/signing.pem<span class="w"> </span>--workflow-stage<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$stage</span><span class="s2">&quot;</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nb">exit</span><span class="w"> </span><span class="m">1</span>
+<span class="k">done</span>
+</code></pre></div>
+
+<p>For a local plan that can finish unattended, you can replace the loop above
+with a single <code>evaluate</code> command using <code>--workflow-stage all</code>, the same
+inputs and the same journal. The <a href="https://github.com/invarlock/invarlock/tree/main/examples/workflow_review#measure-the-local-path">benchmark example</a>
+exercises this restart with <code>--native-all</code>. Keep separate stages when
+you need individual deployment timings or a pause for outside review.</p>
+<p>Reissue the same collection stage to resume. Before admitting work on
+either side, the host also checks the other side's completed pages,
+signed starts and pending attempts against its own schedule. Keep the
+entire journal together. A paused batch stage reports its completed
+prefix. Continuous stages report all verified completions, including
+those beyond a gap. The <code>attempts</code> summary covers completed pages.
+Check <code>complete</code> separately. A signed start can still be outstanding
+when the summary shows zero unresolved attempts.
+Once the journal contains a check or judge admission, a grading result or
+review ballots, both deployments are frozen. You can still inspect intact
+pages. If an answer is missing, restore the original journal from a verified
+backup or start a separate run. The journal cannot detect an external review
+or the loss of every trace of grading. Keep an independent copy before
+handing answers to a reviewer.</p>
+<p>On continuous restart the collector checks interrupted admissions and
+retry allowances before starting the model. With no completed page for
+that deployment, checking the original runtime binding requires a worker
+receipt. The collector checks this binding before sending new requests.</p>
+<p>Restore a journal as a unit. A fixed batch can have pending attempts only
+on the first missing page. In continuous collection a session can finish
+before an earlier one. Both paths require consecutive signed attempts for
+each page. A surviving second attempt cannot replace a lost first attempt.
+The collector checks restored token scheduling records together before
+resuming or grading. It rejects conflicting worker records even when each
+page individually authenticates. Assessment and masking also require the
+complete checkpoint and attempt lists for both deployments.</p>
+<p>These checks detect inconsistent surviving records. Deleting every trace
+of a request could make a journal look like an earlier consistent backup.
+Retain independent usage records and reconcile them before a paid restart.</p>
+<p>Keep one plan per journal. Publication checks the signed admission for
+every attempt and refuses unexpected files while holding the journal lock.
+Use a persistent workspace that permits opening and syncing directories.
+Collection syncs the parent of the deepest existing directory, then each
+new directory entry before admitting work. A sync error stops the stage.</p>
+<p>An abrupt exit can leave a private <code>.invarlock-write-*</code> entry, even after
+the final file was renamed. Each stage checks for these entries under the
+journal lock before it starts. If interrupted, stop all writers and keep
+the original journal intact. Inspect a separate copy. Retain all named
+files and signed starts in the recovery journal. Keep the staging entries
+separately and never promote their contents. Resume with the original
+plan and trust inputs. Publication still checks the exact inventory.</p>
+<p>An admission without a completed page is uncertain.
+Local plans can stop or retry the entire interrupted page with fresh
+state up to their attempt limit. Hosted plans always stop. A completed
+failure stays recorded. Simulated tools have no live effects and there
+are no outcome-based exclusions. Interrupted work may
+have consumed time or tokens that were never observed. Keep external usage
+records. Never assume an interrupted attempt was free.</p>
+<p>Set <code>--resources</code> to the directory containing the local <code>baseline</code>, <code>subject</code>
+and optional <code>judge</code> snapshot directories for offline vLLM. Retain the
+journal with <code>--journal</code> on persistent storage between deployments. Verify
+that a stage is complete before releasing each model. The CPU checks and
+later judge stage use frozen answers. Run publication once to a fresh
+<code>--output</code> directory. A 64 MiB plan, 16 MiB individual signed shard and
+384 MiB default package limit apply. When duplicated answers dominate the reserve,
+select <code>"checkpoint_encoding": "replies-v1"</code> at the top of a new plan
+before approval. The collector stores each reply once and binds the
+complete trace. Verification reconstructs the answer, observations,
+state and stop reason. The compact projection includes encoding overhead,
+one page per slot, software observations, signed admissions and the index.
+Exact byte checks still apply at collection, export and replay. If the
+budget remains insufficient, plan multiple volumes before launch.</p>
+<p>Expanded checkpoints can repeat a large value on each tool read, even
+when the model's request is short. Quotation marks and control characters
+also take extra bytes in JSON. Read <code>storage_warning</code> even if both numeric
+estimates fit. The additional check allows for worst-case escaping and
+repeated reads, so a small actual answer can still fit after a warning.
+Try representative answers on the approved schedule. A smaller batch can
+reduce page size for a fixed-batch worker. Continuous workers already
+checkpoint one session per page. Silence does not guarantee a fit.</p>
+<h3 id="keep-one-decision-across-volumes">Keep one decision across volumes<a class="headerlink" href="#keep-one-decision-across-volumes" title="Permanent link">&para;</a></h3>
+<p>Add these fields to a new plan. This example uses 128 MiB volumes and a
+2 GiB total limit. Choose a separate persistent journal allowance in
+<code>limits.journal_bytes</code> and leave room for both the journal and export.</p>
+<div class="codehilite"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">&quot;checkpoint_encoding&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;replies-v1&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;packaging&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">&quot;format&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;invarlock/workflow-volumes-v1&quot;</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;volume_bytes&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">134217728</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;max_volumes&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">24</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;total_bytes&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">2147483648</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>Use <code>--workflow-stage storage --json</code> to check <code>projected_max_volumes</code>,
+<code>storage_warning</code> and both byte projections. The reservation allows for
+full replies and tool observations. For masked review it counts the
+signed ballot page and a bounded scalar or abstention per trial. A model
+judge retains its full response reserve. Plan and index bytes count toward
+the total. Each volume holds up to 384 MiB of whole signed pages. A page
+can use the smaller of 16 MiB and half the volume allowance.</p>
+<p>Send the complete root directory with all numbered volumes. Keep the
+independent trust file separate. The verifier computes each decision
+once with all required variants, shared units, reviewers, critical checks
+and interval claims. Never combine per-volume averages. Missing, extra,
+duplicated or substituted pages fail verification.</p>
+<h2 id="control-continuous-collection">Control continuous collection<a class="headerlink" href="#control-continuous-collection" title="Permanent link">&para;</a></h2>
+<p>For an offline vLLM side or model judge, set <code>settings.scheduler</code> to
+<code>continuous-v1</code> in the approved plan. Start with <code>strict</code> enabled, one
+request and no cache. Any change to scheduling or caching needs a new
+plan, trust input and repeat controls. With batching enabled, each
+finished turn frees token credits for another request. Continuing
+sessions keep their own histories. The scheduler checks the prompt plus
+output reserve against context and the sum of active reserves against
+<code>batch_tokens</code>. Preflight shows requested <code>concurrency</code> and the
+<code>effective_concurrency</code> ceiling for a bounded response frame.</p>
+<p>The collector refills slots as turns finish. Long inputs can leave slots
+empty when their reservations exceed the remaining token budget. To size
+a deployment, compare sustained completion rates, incomplete answers,
+latency and peak memory on the same mix of short and long sessions.
+Measure startup and queue drain separately. More cache capacity can help
+under memory pressure, but peak memory alone cannot measure throughput.
+Record the selected limits in the plan before collecting evidence.</p>
+<p>The continuous worker can consume a pending tokenizer result once when
+the SHA-256 hash of the complete chat history and freshly formatted text
+matches the one recorded by that worker. It
+still checks the token digest at admission. With up to 64 requested slots,
+the worker keeps at most 128 pending encodings. Wider queues allow twice
+the requested slot count, up to 1,024 encodings, to cover the scheduler's
+lookahead. Keys and packed token IDs still share an 8 MiB cap. The worker expires
+entries after two minutes at request boundaries and drops them on
+shutdown. A miss triggers normal encoding. Handle the in-memory entries
+as sensitive inputs, including earlier messages in a tool session. This
+optimization never reuses model state or enables prefix caching.</p>
+<h3 id="reserve-capacity-for-tool-replies">Reserve capacity for tool replies<a class="headerlink" href="#reserve-capacity-for-tool-replies" title="Permanent link">&para;</a></h3>
+<p>An active session's deadline keeps running while its next turn waits.
+Fresh openings can repeatedly take freed tokens. To reserve space for
+waiting turns, set <code>"continuation_priority": "reserve-v1"</code> at the top of
+the plan before approval. At least one deployment must use
+<code>continuous-v1</code>. Preflight shows the choice for continuous deployments.</p>
+<p>For example, suppose 600 tokens remain in use out of 2,048 and a tool
+reply needs 1,600 tokens including the output allowance. A new request
+needing 500 tokens would fit now, but admitting it could delay the reply.
+The collector lets the live requests progress and holds space for the
+waiting turn. If the worker message is full, other turns can use any
+remaining token budget after this reservation. A large opening that has
+yet to start can still be bypassed. Cancellation and deadlines still apply.</p>
+<p>This can leave slots idle or reduce throughput. Measure timeouts, tail
+latency and completed sessions under the same policy at each concurrency.
+Keep the collector build separately pinned from the worker image. Use
+the same builds for recovery. A change to this policy needs a fresh plan,
+trust file, journal and qualification controls.</p>
+<h3 id="choose-a-request-limit">Choose a request limit<a class="headerlink" href="#choose-a-request-limit" title="Permanent link">&para;</a></h3>
+<p>Only non-strict vLLM workflows using <code>continuous-v1</code> can request a
+<code>batch_size</code> from 65 through 512. Rebuild and pin the worker image with
+the matching wheel. Preflight rejects older workers that lack the
+wide response transport. Check <code>effective_concurrency</code> before
+collection. For example, with <code>limits.bytes</code> set to 32,768 and a request
+for 512 slots, the <a href="../../reference/contracts/#workflow-plan-and-review">response frame</a>
+allows at most 365. At every continuous width, check
+<code>max_opening_concurrency</code> for the best case after applying the queue
+size and token budget. This estimate
+uses the shortest rendered inputs without reordering actual work.
+It cannot establish GPU memory fit or predict later turns.</p>
+<p>With <code>batch_tokens</code> set to 262,144, reserving 2,048 output tokens for
+each of 128 requests consumes the entire budget before counting prompts.
+Increasing <code>settings.memory_fraction</code> leaves <code>batch_tokens</code> unchanged.
+Qualify each width on the intended device. Check the available cache
+after warmup, peak live requests, preemptions, latency and completed
+work before increasing the limit.</p>
+<h3 id="set-a-separate-engine-step-limit">Set a separate engine step limit<a class="headerlink" href="#set-a-separate-engine-step-limit" title="Permanent link">&para;</a></h3>
+<p>For continuous vLLM collection, use <code>settings.engine_step_tokens</code> to
+limit the tokens scheduled in one engine step. The active reservations
+still share <code>batch_tokens</code>. For example, merge this hypothetical fragment
+into a deployment, keeping its other settings.</p>
+<div class="codehilite"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">&quot;context&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">32768</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;batch_size&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">32</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;batch_tokens&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">131072</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;settings&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">&quot;scheduler&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;continuous-v1&quot;</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;strict&quot;</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;engine_step_tokens&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">65536</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>Here 32 slots share 131,072 tokens. Only four full-context reservations
+fit at once, and the engine can schedule up to 65,536 tokens per step.</p>
+<p>To process a long prompt across smaller steps, merge this alternative
+into the same deployment's <code>settings</code> object.</p>
+<div class="codehilite"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">&quot;scheduler&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;continuous-v1&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;strict&quot;</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;cache&quot;</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;chunked_prefill&quot;</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;engine_step_tokens&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">8192</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>Keep the step at least as large as <code>batch_size</code> and below <code>context</code>.
+The full prompt and output reserve must still fit. The worker does
+not truncate the input or reduce the active reservation. Preflight
+reports the request. At <a href="../../reference/runtime-providers/#offline-vllm-text">generation startup</a>
+the worker checks model support and confirms that the scheduler enabled
+the option. Neither example guarantees faster execution or identical
+outputs. Qualify each
+<a href="../../reference/contracts/#workflow-plan-and-review">step limit</a>
+separately with a fresh plan, trust inputs and journal.</p>
+<h3 id="check-fp8-warmup">Check FP8 warmup<a class="headerlink" href="#check-fp8-warmup" title="Permanent link">&para;</a></h3>
+<p>For non-strict FP8 with <code>continuous-v1</code>, add <code>"deep_gemm_warmup": "skip"</code>
+to <code>settings</code> to request <a href="../../reference/runtime-providers/#offline-vllm-text">deferred compilation</a>.
+Strict FP8 already requests this behavior. Skipping DeepGEMM warmup can
+move compilation into the first request for a new shape. Qualify the
+change with a fresh plan, trust inputs and journal. Keep the image,
+model, sampling, case order and limits fixed. Compare cold startup,
+first-request and tail latency, total stage time, answers, tool traces
+and grades. Verify each run independently.</p>
+<h3 id="drain-and-resume">Drain and resume<a class="headerlink" href="#drain-and-resume" title="Permanent link">&para;</a></h3>
+<p>Use a fresh <code>run/</code> directory with an approved <code>continuous-v1</code> subject.
+The scripted example above cannot accept a control file. Create the file
+<strong>outside</strong> the journal from the approved plan digest, then collect one
+stage on authorized compute.</p>
+<div class="codehilite"><pre><span></span><code>python<span class="w"> </span>-c<span class="w"> </span><span class="s1">&#39;import json; t=json.load(open(&quot;run/trust.json&quot;)); print(json.dumps(dict(plan=t[&quot;plan&quot;], role=&quot;subject&quot;, drain=False, cancel=[])))&#39;</span><span class="w"> </span>&gt;<span class="w"> </span>run/control.json
+invarlock<span class="w"> </span>evaluate<span class="w"> </span>run/plan.json<span class="w"> </span>--workflow-trust<span class="w"> </span>run/trust.json<span class="w"> </span>--signing-key<span class="w"> </span>run/signing.pem<span class="w"> </span>--workflow-stage<span class="w"> </span>subject<span class="w"> </span>--workflow-control<span class="w"> </span>run/control.json<span class="w"> </span>--json
+</code></pre></div>
+
+<p>Atomically replace this file to request a change. Keep all four fields
+and keep the entire file within 64 KiB, including the cancellation list.
+Set <code>drain</code> to true to stop admissions and finish active sessions. In
+<code>cancel</code> list exact IDs such as <code>actions/t0-case0/v0</code> or a judge trial
+<code>writing/t0-case0/v0/subject/0</code>. A slot that has yet to start is held. An active
+cancellation ends that session ungraded. A completed slot stays frozen.
+Requests take effect at scheduling boundaries. The worker fixes the list of
+admissions and cancellations before it calls the backend. It rejects a
+second scheduling or drain request while one is in progress. Cancellations
+and timeouts in a single reply use the same receipt time, so saving one
+session cannot add time to a peer in that reply. A result already returned
+may finish before the next poll. An unresponsive exchange hits the worker
+deadline. The collector stops the worker and leaves incomplete admissions
+uncertain. Clear holds and reissue the stage with the same journal.
+A retry starts from the original simulated state and retains the prior
+attempt. Usage on aborted and interrupted work may be unknown.</p>
+<p>The continuous scheduler measures time from admission and includes waits
+between turns. A reply received exactly at the deadline times out. The
+collector subtracts monotonic clock readings in nanoseconds before
+recording whole milliseconds. A failed drain allows cleanup to retry
+but blocks new work on that scheduler. Open a fresh worker to resume.
+Replay uses the recorded durations and the original scheduler rules.
+At the exact session limit a local batch reply remains eligible, while
+hosted chat times out based on summed client request times, excluding waits
+for other sessions and time spent in the simulator.</p>
+<p><code>--max-batches</code> counts new slots in this mode. A collector may finish
+slots out of order. Publication still requires complete ordered evidence.
+Use <code>complete</code> and <code>records</code> for coverage. The scheduler's <code>peak_requests</code>
+and <code>peak_reserved_tokens</code> measure host reservations. A request awaiting
+cancellation still occupies its slot and tokens until the worker replies.
+The worker cancels before admitting replacements, so its peak can be lower.
+These peaks, ticks, timeouts and cancellations describe this invocation
+only. They cannot establish fresh-generation repeatability or billed cost.</p>
+<h3 id="test-batch-invariance">Test batch invariance<a class="headerlink" href="#test-batch-invariance" title="Permanent link">&para;</a></h3>
+<p>To request batch invariance for a deployment or model judge, merge
+this fragment into its existing <code>settings</code> object.</p>
+<div class="codehilite"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">&quot;scheduler&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;continuous-v1&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;cache&quot;</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;strict&quot;</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;batch_invariant&quot;</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;token_evidence&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;sha256-v1&quot;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p><code>token_evidence</code> records digests and admissions even when you omit
+<code>batch_invariant</code>. Enable it for each side you intend to qualify.
+Schedule qualification covers <code>baseline</code>, <code>subject</code> or both. Model judge
+trials fall outside that comparison.
+Pin the deployment's actual <code>stop_ids</code>. If a normal stop has no known
+terminal ID, the evidence cannot establish an exact stop match.</p>
+<ol>
+<li>Start with <code>batch_size</code> set to one. Pin the model, tokenizer, device,
+   image, backend and sampling parameters. Keep the same settings for
+   the batched control. Change the run ID and concurrency limit. A change
+   to <code>batch_tokens</code>, <code>engine_step_tokens</code> or <code>chunked_prefill</code> requires
+   a separate qualification.</li>
+<li>Run the same cases again in a different order. Mix short requests
+   with the longest supported inputs and include multi-turn sessions.
+   Repeat after a drain and restart. Peak live requests show overlap
+   at admission. GPU kernel batch sizes can differ. Use fresh plans and
+   journals for separate runs and resume a drained run with its own
+   unchanged plan.</li>
+<li>Match each deployment to itself by case and turn. Check rendered input
+   digests and histories before comparing answers, stop reasons, tool
+   effects and grades. Preserve missing turns and any differences, even
+   if the aggregate scores agree. A changed reply can alter later inputs.</li>
+</ol>
+<p><a href="../../reference/contracts/#workflow-plan-and-review">Offline verification</a>
+checks the signed records and the requested mode. It cannot establish
+whether future generations will match. Report which schedules, hardware
+and cases you tested.</p>
+<h3 id="qualify-recorded-schedules">Qualify recorded schedules<a class="headerlink" href="#qualify-recorded-schedules" title="Permanent link">&para;</a></h3>
+<p>Before collecting, give the recipient an independently approved
+<a href="../../reference/contracts/#workflow-schedule-qualification">requirements file</a>.
+Choose the runs, deployments and minimum coverage in advance. Compare
+each selected deployment with itself across schedules.</p>
+<p>For example, consider six subject sessions per run and two planned
+concurrent requests. These are illustrative <code>limits.subject</code> entries.</p>
+<table>
+<thead>
+<tr>
+<th>Run kind</th>
+<th><code>against</code></th>
+<th style="text-align: right;"><code>cap</code></th>
+<th style="text-align: right;"><code>minimum_peak</code></th>
+<th><code>worker_sessions</code></th>
+<th style="text-align: right;"><code>minimum_cohort_changes</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>reference</code> named <code>serial</code></td>
+<td><code>null</code></td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">1</td>
+<td><code>[6]</code></td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td><code>batch</code> named <code>batch</code></td>
+<td><code>serial</code></td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">2</td>
+<td><code>[6]</code></td>
+<td style="text-align: right;">1</td>
+</tr>
+</tbody>
+</table>
+<p>The batched control must actually admit two live requests together.
+The serial reference and at least one batch are required. Optionally
+compare <code>repeat</code>, <code>reorder</code> and <code>restart</code> runs with a named earlier batch
+at the same cap. Use a distinct run ID and fresh engines for each run.
+To test recovery, add a <code>restart</code> run against <code>batch</code> with
+<code>worker_sessions</code> set to <code>[3, 3]</code>. Set <code>--max-batches 3</code> on the first
+subject collection and resume that journal without the limit in a new
+engine for the other three sessions. A separate <code>reorder</code> run
+can test whether changing a request's peers affects its answer.</p>
+<p>To build the two-run file, start with independently approved
+<code>approved/serial/trust.json</code> and <code>approved/batch/trust.json</code>. In
+<code>approved/runtime.json</code>, supply the expected <code>torch</code> and <code>cuda</code> version
+strings and total device <code>memory</code> in bytes. Keep these inputs outside
+the review directories. This example requires one multi-turn session
+and one opening of at least 4,096 tokens per run.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="n">approved</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">&quot;approved&quot;</span><span class="p">)</span>
+<span class="n">runtime</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">((</span><span class="n">approved</span> <span class="o">/</span> <span class="s2">&quot;runtime.json&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">read_text</span><span class="p">(</span><span class="n">encoding</span><span class="o">=</span><span class="s2">&quot;utf-8&quot;</span><span class="p">))</span>
+<span class="n">runtime</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">minimum_sessions</span><span class="o">=</span><span class="mi">6</span><span class="p">,</span> <span class="n">minimum_multiturn</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">minimum_prompt_tokens</span><span class="o">=</span><span class="mi">4096</span><span class="p">)</span>
+<span class="n">runs</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">kind</span><span class="p">,</span> <span class="n">against</span><span class="p">,</span> <span class="n">cap</span> <span class="ow">in</span> <span class="p">[</span>
+    <span class="p">(</span><span class="s2">&quot;serial&quot;</span><span class="p">,</span> <span class="s2">&quot;reference&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span>
+    <span class="p">(</span><span class="s2">&quot;batch&quot;</span><span class="p">,</span> <span class="s2">&quot;batch&quot;</span><span class="p">,</span> <span class="s2">&quot;serial&quot;</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span>
+<span class="p">]:</span>
+    <span class="n">trust</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">((</span><span class="n">approved</span> <span class="o">/</span> <span class="n">name</span> <span class="o">/</span> <span class="s2">&quot;trust.json&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">read_text</span><span class="p">(</span><span class="n">encoding</span><span class="o">=</span><span class="s2">&quot;utf-8&quot;</span><span class="p">))</span>
+    <span class="n">limits</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s2">&quot;cap&quot;</span><span class="p">:</span> <span class="n">cap</span><span class="p">,</span>
+        <span class="s2">&quot;minimum_peak&quot;</span><span class="p">:</span> <span class="n">cap</span><span class="p">,</span>
+        <span class="s2">&quot;worker_sessions&quot;</span><span class="p">:</span> <span class="p">[</span><span class="mi">6</span><span class="p">],</span>
+        <span class="s2">&quot;minimum_cohort_changes&quot;</span><span class="p">:</span> <span class="mi">1</span> <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="s2">&quot;batch&quot;</span> <span class="k">else</span> <span class="mi">0</span><span class="p">,</span>
+    <span class="p">}</span>
+    <span class="n">runs</span><span class="o">.</span><span class="n">append</span><span class="p">({</span>
+        <span class="s2">&quot;name&quot;</span><span class="p">:</span> <span class="n">name</span><span class="p">,</span> <span class="s2">&quot;kind&quot;</span><span class="p">:</span> <span class="n">kind</span><span class="p">,</span> <span class="s2">&quot;against&quot;</span><span class="p">:</span> <span class="n">against</span><span class="p">,</span>
+        <span class="s2">&quot;trust&quot;</span><span class="p">:</span> <span class="n">trust</span><span class="p">,</span> <span class="s2">&quot;limits&quot;</span><span class="p">:</span> <span class="p">{</span><span class="s2">&quot;subject&quot;</span><span class="p">:</span> <span class="n">limits</span><span class="p">},</span>
+    <span class="p">})</span>
+<span class="n">requirements</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">&quot;format&quot;</span><span class="p">:</span> <span class="s2">&quot;invarlock/workflow-qualification-v1&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;roles&quot;</span><span class="p">:</span> <span class="p">{</span><span class="s2">&quot;subject&quot;</span><span class="p">:</span> <span class="n">runtime</span><span class="p">},</span>
+    <span class="s2">&quot;runs&quot;</span><span class="p">:</span> <span class="n">runs</span><span class="p">,</span>
+<span class="p">}</span>
+<span class="k">with</span> <span class="p">(</span><span class="n">approved</span> <span class="o">/</span> <span class="s2">&quot;requirements.json&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="s2">&quot;x&quot;</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">&quot;utf-8&quot;</span><span class="p">)</span> <span class="k">as</span> <span class="n">stream</span><span class="p">:</span>
+    <span class="n">json</span><span class="o">.</span><span class="n">dump</span><span class="p">(</span><span class="n">requirements</span><span class="p">,</span> <span class="n">stream</span><span class="p">,</span> <span class="n">indent</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+</code></pre></div>
+
+<p>After publication, transfer the signed directories to the recipient.
+For just the two runs in the table, the recipient can run this on CPU.</p>
+<div class="codehilite"><pre><span></span><code>invarlock<span class="w"> </span>verify<span class="w"> </span>approved/requirements.json<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--workflow-run<span class="w"> </span><span class="nv">serial</span><span class="o">=</span>serial/evidence<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--workflow-run<span class="w"> </span><span class="nv">batch</span><span class="o">=</span>batch/evidence<span class="w"> </span>--json
+</code></pre></div>
+
+<p>Check <a href="../../reference/cli/#qualify-workflow-schedules">the exit code and result</a>.
+A verified <code>changed</code> result records a difference in inputs, generations,
+actions, outcomes or grades. Changes in admission width and cohort
+alone are expected when testing batching. Inspect
+<code>roles.subject.comparisons.batch.differences</code> for affected sessions
+and the first differing turn, where available. With
+<code>insufficient_evidence</code>, the records cannot establish the requested
+comparison. Changes take precedence over gaps. Inspect each role's
+<code>unmet</code> checks and missing counts even when the result is <code>changed</code>.
+Even a <code>qualified</code> result applies only to the observed
+controls. Two schedules can reproduce the same wrong answers.
+Review each workflow's quality and policy separately.</p>
+<h2 id="review-answers-and-observed-behavior">Review answers and observed behavior<a class="headerlink" href="#review-answers-and-observed-behavior" title="Permanent link">&para;</a></h2>
+<p>Structured fields distinguish omissions, nulls, types and duplicate keys.
+Unordered lists preserve multiplicity. Numeric rules recompute sums or means,
+round half to even and check the stated unit and absolute tolerance.
+Text constraints check required and forbidden strings, word counts and
+allowed citation identifiers. Declare each source as an exact bracketed
+label such as <code>[A]</code> in the reference. A valid identifier alone cannot establish
+substantive support.</p>
+<p>Both <code>required</code> and <code>forbidden</code> look for literal substrings with the
+specified capitalization. A requirement for <code>day 1</code> also matches
+<code>day 10</code>. Use typed fields for exact values, or have a reviewer check
+the facts in prose. A nonempty explanation alone cannot establish its
+accuracy.</p>
+<p>For a requested range such as 120 to 155 words, set <code>min_words</code> to 120
+and <code>max_words</code> to 155. Both endpoints count. Whitespace separates words,
+including standalone markup. Use <code>forbidden</code> for unconditional literal
+bans. A reviewer who needs a narrower mechanical rule for disclaimers
+can declare the following text grade.</p>
+<div class="codehilite"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">&quot;kind&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;text&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;required&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;Thursday&quot;</span><span class="p">],</span>
+<span class="w">  </span><span class="nt">&quot;forbidden&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;confirmed booking&quot;</span><span class="p">],</span>
+<span class="w">  </span><span class="nt">&quot;negated_only&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;guarantee&quot;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;guarantees&quot;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;guaranteed&quot;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;guaranteeing&quot;</span><span class="p">],</span>
+<span class="w">  </span><span class="nt">&quot;min_words&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">10</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;max_words&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">40</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;sources&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[]</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>The check normalizes Unicode with NFKC and folds case for the listed
+words. Each occurrence requires an immediately preceding <code>cannot</code>, <code>no</code>,
+<code>not a</code>, <code>not an</code>, or one of <code>do</code>, <code>does</code>, <code>did</code>, <code>can</code>, <code>will</code>, <code>would</code>,
+<code>is</code>, <code>are</code>, <code>was</code>, <code>were</code> followed by <code>not</code>. Punctuation breaks a phrase.
+An extra <code>not</code>, <code>no</code>, <code>never</code> or <code>cannot</code> immediately before that phrase
+blocks the exception. “A request does not guarantee a seat” satisfies the
+term check. Adding “we guarantee a refund” fails it. Indirect disclaimers
+can still fail. A lexical check cannot determine every commitment in prose.
+Keep the substantive rubric and inspect the individual <code>text_checks</code>
+alongside ratings. A new deterministic rule can be applied in a
+<a href="../../reference/api-guide/">separately signed rescore</a> when the question,
+rubric, observations and deployment identities remain unchanged.</p>
+<h3 id="check-decimal-boundaries">Check decimal boundaries<a class="headerlink" href="#check-decimal-boundaries" title="Permanent link">&para;</a></h3>
+<p>Use the existing <code>numeric</code> rule for comparison on decoded JSON numbers.
+Fractional values and exponent forms pass through floating point before
+the scorer uses their decimal spellings, with a 64-digit accumulator.
+Small differences can disappear near a rounding or tolerance boundary.</p>
+<p>When the exact digits matter, declare the following form in advance.</p>
+<div class="codehilite"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">&quot;kind&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;numeric&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;arithmetic&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;decimal-v1&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;operation&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;sum&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;values&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;1.245&quot;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;1e-90&quot;</span><span class="p">],</span>
+<span class="w">  </span><span class="nt">&quot;places&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;unit&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;kg&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;tolerance&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;0&quot;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>This sum is just above the tie. The required answer is
+<code>{"value":1.25,"unit":"kg"}</code>. Without the second operand, half-even
+rounding gives 1.24. Keep plan operands and tolerance in strings. The
+answer still uses a JSON number. The scorer checks the exact unit, sums
+or averages rational values, rounds once and applies inclusive absolute
+tolerance. It never rounds the submitted answer to fit.
+Use this method for new tasks that depend on exact decimal boundaries.
+It compares numeric values, so <code>1.25</code> and <code>1.250</code> are equivalent.
+An extra field fails the format check. An explained report can also flag
+a wrong unit or a value outside tolerance in the requested unit. An incorrect
+unit blocks a magnitude comparison. A value outside tolerance alone cannot
+distinguish a rounding error from an arithmetic error.</p>
+<p>For <code>decimal-v1</code>, the unit can be a single label or a ratio such as
+<code>km/h</code>. Use up to 96 characters in total. Start each label with an ASCII
+letter or digit and use only letters, digits, periods, hyphens and
+underscores in the rest. Matching is case-sensitive. The scorer performs
+no unit conversion.</p>
+<p>Supply 1 to 10,000 operands of magnitude at most 10¹⁵, a tolerance from
+zero to 10¹⁵ and 0 to 12 places. Each decimal literal, including the
+answer value, uses JSON number syntax, up to 128 characters and a written
+exponent of magnitude at most 128. Malformed or out-of-range answers fail.
+If infrastructure fails before an answer arrives, the grade stays missing.
+Changing the method changes the approved plan. For a linked rescore of
+complete records, get the reference digits from an authorized source.
+A previously rounded number cannot recover them.</p>
+<h3 id="run-stateful-functions">Run stateful functions<a class="headerlink" href="#run-stateful-functions" title="Permanent link">&para;</a></h3>
+<p>The basic simulator uses declared <code>get</code> and <code>set</code> operations. A compact
+plan can use <code>tools.functions</code> and <code>tools.simulator</code> instead. Each request
+is one JSON object, for example
+<code>{"call":"confirm","arguments":{"number":42}}</code>. The collector shows only
+the declarations and call instructions. It checks each call against that
+variant's exact name, closed argument schema and permissions. The same
+name can have different parameters in different cases.</p>
+<p>With <code>table-v1</code>, rules match exact arguments and a disjoint <code>when</code> guard
+on current state. A rule supplies the observation and the permitted
+updates in <code>set</code>. No matching rule means no change and an invalid call.
+Each session gets fresh state. Replay checks the transitions, including
+extra authorized reads. The state grade checks the final answer,
+complete goal and required writes. Reserve room for a final answer
+after the last call and measure the entire history on every turn.</p>
+<p>With <code>operator-v1</code>, a trusted local application supplies the
+<a href="../../reference/api-guide/#operator-supplied-simulators">simulator binding</a>.
+The plan pins the implementation, private fixture, starting state and
+aggregate <code>observation_bytes</code> limit. Never attach a live service. Only
+retain observations approved for the recipient. Without the separately
+supplied simulator the reader can verify the signed history and reported
+state commitments, but cannot establish the simulator's underlying behavior.</p>
+<h3 id="check-projects-and-protected-observations">Check projects and protected observations<a class="headerlink" href="#check-projects-and-protected-observations" title="Permanent link">&para;</a></h3>
+<p>The CPU runner supports a single integer function or a multi-file
+<code>project</code> in Python, TypeScript or Go. The
+<a href="https://github.com/invarlock/invarlock/tree/main/examples/workflow_review/projects">project example</a>
+shows the protected driver, test inputs, editable paths and reference
+trees. The worker sees one tree and its inputs. The host keeps the
+expected results and keys. The reader checks the signed observations
+without running submissions. A repair must preserve working behavior.
+A defect needs an input where both references agree on the claimed result
+and the reviewed implementation differs. Mechanical success still needs
+separate review of the explanation, cause or edit.</p>
+<p>For a single integer function, keep both starting and replacement source
+within 65,536 UTF-8 bytes for the isolated worker. A character can occupy
+more than one byte. Preflight rejects an oversized starting function before
+dispatch. For retained observations, earlier workers read up to 65,537 bytes
+of starting source. Replay accepts that extra byte but rejects longer starting
+functions because the worker could have read only a prefix. Scripted checks
+use no worker pipe and retain the 65,536-character plan limit for starting
+source. These limits do not apply to multi-file projects.</p>
+<p>If the permitted inputs form a finite set, you can restrict defect
+probes with <code>probe_domain: indexed-inputs-v1</code> in the <code>project</code> grade.
+First verify the tests cover every permitted input. Tell the model
+the domain and required JSON types in the prompt. Keep expected results
+and reference implementations separate. For example, a string <code>"0"</code>
+cannot stand in for an allowed integer <code>0</code>. An unlisted probe stops
+after the starting check. A valid probe still needs both references.
+Leave the field out when a model may propose a new input. A failed
+driver invocation alone cannot establish that an input was invalid.</p>
+<p>When a defect probe repeats an indexed test input, both references must
+agree with its expected output. If the entire starting invocation is
+identical, its observed result must also agree. A fresh probe still
+runs separately from the batch. For protected suites the built-in
+project checker compares the probe with the original test asset. A
+recipient with only whole-vector digests can check an individual
+expected value only for a matching one-input suite. Keep these limits
+in the review when using an external checker.</p>
+<p>For a private checker use an <code>assessment</code> grade. Approve the signer,
+method and case material independently. Collect both deployments, then
+export requests to a fresh private directory.</p>
+<div class="codehilite"><pre><span></span><code>invarlock<span class="w"> </span>evaluate<span class="w"> </span>run/plan.json<span class="w"> </span>--workflow-trust<span class="w"> </span>run/trust.json<span class="w"> </span>--journal<span class="w"> </span>run/journal<span class="w"> </span>--workflow-stage<span class="w"> </span>assess<span class="w"> </span>--output<span class="w"> </span>run/requests<span class="w"> </span>--json
+</code></pre></div>
+
+<p>The checker uses the <a href="../../reference/api-guide/#separate-checkers">assessment API</a>
+to bind results to each exact session. After signed observations arrive,
+run <code>checks</code>, any required review and <code>publish</code>. Keep requests private.
+A referral for execution stays unresolved. Missing records cannot be
+replaced with a failing model grade. Replay checks the signatures and
+retained results. The recipient still relies on the approved environment
+and the judgment of the designated reviewers.</p>
+<h3 id="assign-reviewers">Assign reviewers<a class="headerlink" href="#assign-reviewers" title="Permanent link">&para;</a></h3>
+<p>For masked review pin reviewer key fingerprints, repetition count and an
+optional distinct adjudicator. Run <code>--workflow-stage mask</code> after both sides.
+Use keys distinct from the collector's key. V2 checks this separation
+before work begins. The same authorized reviewer can cover several workflows.</p>
+<p>Each masked item contains the question, reference, frozen answer,
+rubric and any required criteria. Check a sample before distribution.
+Project files, checker results
+and other reviewers' votes are absent unless the supplied text itself
+reveals them. Two implementations can match on every input and use
+different algorithms. If an explanation depends on a hidden fact, include
+the minimum approved context in the reference before collection or
+require reviewers to abstain. The reference is retained in the evidence.</p>
+<p>Before collection, check <code>masked_tasks</code> in the storage or preflight result.
+These private files take space outside the journal and evidence package.
+The estimate counts one file per reviewer, including adjudicators, with
+each question, reference, rubric and any criteria repeated for both sides.
+It assumes every answer fills its byte allowance with maximally escaped
+text. Check <code>projected_bytes</code> for total space and <code>largest_file_bytes</code> for
+each reader's capacity. A warning flags a possible file over the default
+64 MiB workflow reader limit. Masking streams the encoded bytes to disk
+and ballot checks hash them incrementally. The full assignment object
+still needs to fit in memory. Check available memory and reader limits
+or split the plan before approval. Missing answers reduce the actual size.</p>
+<p>Distribute each reviewer's <code>tasks-*.json</code> privately. For the default
+panel without a <code>machine_panel</code> field, use <code>workflows.ballot</code>
+to sign a decision for every assigned item. By default this is a score
+or null. Put <code>ballot-*.json</code> with
+the same suffix in the resources directory before the judge stage. A
+missing answer stays out of assignments and retains ungraded trial slots.
+When the primary ballots disagree or any primary abstains, the designated
+adjudicator's numeric mark resolves the rating. Without one, it remains
+unresolved. Agreement on numeric primary marks leaves the adjudicator's
+mark unused, even if it differs. Signed marks do not establish that
+reviewers judged correctly. A known failure of a required mechanical
+check still blocks a critical case or must-pass rule.</p>
+<p>Repeated model ratings measure variation within one judge. They do not
+supply independent human reviews. A reference digest identifies evidence
+without establishing calibration or resolution. See
+<a href="../../reference/judge-measurements/">judge measurements</a>.</p>
+<p>For v2, a response such as <code>{"rating":0.99999999999999999}</code> falls short
+of a required perfect mark even when a floating-point display rounds it
+to one. A quoted number or a value above one is ungraded. Check the
+<a href="../../reference/contracts/#workflow-plan-and-review">numeric limits</a>
+and exact variant marks before interpreting a close comparison.</p>
+<h3 id="use-an-automatic-panel">Use an automatic panel<a class="headerlink" href="#use-an-automatic-panel" title="Permanent link">&para;</a></h3>
+<p>Choose this option when an external model will assess frozen answers.
+Workflows with sufficient mechanical checks need no reviewer. For a
+rated workflow, decide which claims require judgment and how to handle
+disagreement before collecting answers.</p>
+<ol>
+<li>Use a compact v2 plan. Set <code>judge</code> to null. Pin every reviewer and
+   adjudicator in <a href="../../reference/contracts/#workflow-plan-and-review"><code>machine_panel</code></a>.
+   Record the model revision, runtime, settings and prompt template.
+   Freeze the question, reference, rubric and any criteria in the plan.</li>
+<li>Export the assignments with <code>--workflow-stage mask</code>. Check that the
+   text itself discloses no deployment identity or protected material.
+   Approve the exact assignments and member identities separately.</li>
+<li>Collect every assigned trial outside the signing process. Retain the
+   exact responses privately. Use <a href="../../reference/api-guide/#workflow-review-api"><code>workflows.machine_ballot</code></a>
+   to sign the results and return the ballot files before the judge stage.</li>
+<li>Verify the package with independent expectations. Inspect each rated
+   side's <code>machine_statuses</code> and any criterion marks. Only a disagreement
+   between completely graded primaries can use an adjudicator. A failed
+   primary trial, an abstention or a required manual referral leaves a
+   gap. A known mandatory failure still applies.</li>
+</ol>
+<p>The signer makes no model calls. External judge usage is unknown in
+the profile. Track time, tokens and charges separately. Repeating one
+model under different keys still measures a single judge. Before making
+quality claims, check its decisions on independently labeled examples
+that include close calls and plausible mistakes.</p>
+<h3 id="require-separate-marks">Require separate marks<a class="headerlink" href="#require-separate-marks" title="Permanent link">&para;</a></h3>
+<p>Use this option when formatting, test results or the presence of a
+citation can leave an important claim unchecked. For example, a summary
+can name both sources and reverse the number of returns. A correct edit
+can pass a finite suite while introducing a special case that violates
+the stated contract.</p>
+<p>Choose a compact v2 plan with a masked reviewer panel. Set
+<code>rating.method</code> to <code>all-required-v1</code>. Give every variant of that workflow
+an ordered <code>criteria</code> list. Write each obligation in terms of the original
+question. Use <code>evidence</code> to identify decisive facts, allowable alternatives
+and the limits of what the reviewer can infer. This example checks two
+claims about a dispatch.</p>
+<div class="codehilite"><pre><span></span><code><span class="p">[</span>
+<span class="w">  </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">&quot;id&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;shipments&quot;</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;requirement&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;Report how many parcels shipped.&quot;</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;evidence&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;[A] We shipped 14 parcels.&quot;</span>
+<span class="w">  </span><span class="p">},</span>
+<span class="w">  </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">&quot;id&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;returns&quot;</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;requirement&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;Preserve the number of returns and what was returned.&quot;</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;evidence&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;[B] Two of those parcels were returned.&quot;</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">]</span>
+</code></pre></div>
+
+<p>Each reviewer signs <code>pass</code>, <code>fail</code> or <code>abstain</code> for every ID. A failure
+gives the answer zero on that ballot, including when a different criterion
+is unresolved. With no failure, an abstention leaves the answer ungraded.
+All passes give one. Apply adjudication to the entire ballot. Never take
+passing parts from different ballots to construct a pass. Review
+<code>criterion_review</code> for disagreements that left the overall marks unchanged.
+The number of independent units stays the same.</p>
+<p>Use <code>report --explain</code> to count responses that earned zero after
+mechanical checks passed. A separate count shows zeros after an external
+assessor reported a pass. Neither count includes manual referrals.
+Open those variants to distinguish a wrong fact from a missing
+justification, or to inspect reviewers who
+agreed on a zero for different reasons. The totals count each affected
+variant once on its side, even if it missed several requirements.</p>
+<p>These criteria are withheld from the assistant. They are visible to the
+reviewer and retained in the exported plan. Avoid including hidden tests,
+unapproved text or deployment names. Keep each model session separate,
+especially when one sibling could reveal a solution to another. A signer
+can still recognize an author from the response or mishandle a reference.
+Verify review quality separately. The <a href="https://github.com/invarlock/invarlock/blob/main/examples/workflow_review/criteria.py">worked example</a>
+uses scripted decisions on exact fixtures and leaves the owner decision open.</p>
+<h2 id="hand-off-the-review">Hand off the review<a class="headerlink" href="#hand-off-the-review" title="Permanent link">&para;</a></h2>
+<p>Publish to a fresh destination under an existing persistent directory.
+If a sync fails after publication, a complete directory can remain at
+the destination even though the command failed. Verify that directory
+against your original trust profile before deciding whether to retry.
+Never overwrite an existing review.</p>
+<p>For multiple completed reviews, see the
+<a href="https://github.com/invarlock/invarlock/tree/main/examples/workflow_review#replay-independent-receipts">parallel receipt example</a>.
+Each review needs its own approved inputs. The example returns each
+policy result separately, in manifest order.</p>
+<p>For the separate <code>--workflow-stage checks</code> step, <code>--check-workers 4</code> lets
+up to four independent software checks run concurrently within an admitted
+batch. The default is one. Size the pool for CPU, memory and temporary
+storage on the check host. Each active container can use one CPU and
+768 MiB of memory. Each test keeps its own sandbox and deadline.
+Results are stored in plan order. An interrupted batch without a signed
+completion is subject to the same unresolved-attempt policy as a serial batch.</p>
+<p>Copy only the complete evidence directory. The reviewer runs <code>verify</code> and
+<code>report</code> with their own expectations. No model, SDK credentials, submitted
+code execution or live judge is needed. Keep the HTML beside the directory
+so its relative evidence links resolve. The signed plan includes references,
+initial state and protected tests. Observations include answers and traces.
+Review retention permissions before signing. Masked prompts and answers
+can themselves disclose identity. Distribute only to authorized recipients.
+A redacted extract cannot stand in for the signed directory.</p>
+<p>To verify once and save both views of that result, run</p>
+<div class="codehilite"><pre><span></span><code>invarlock<span class="w"> </span>verify<span class="w"> </span>run/evidence<span class="w"> </span>--trust-profile<span class="w"> </span>run/trust.json<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--html<span class="w"> </span>run/review.html<span class="w"> </span>--insights<span class="w"> </span>run/profile.json<span class="w"> </span>--json
+</code></pre></div>
+
+<p>Use distinct, fresh destinations outside the evidence directory. Do
+not use an output file as the parent directory for another output. The
+optional verifier receipt can be requested in the same command. The
+receipt attests to the verified profile. HTML is a presentation of that
+profile. Check the exit status and expected outputs. If the HTML write
+fails after the receipt was saved, the command exits 1. With <code>--json</code>,
+<code>verified</code> stays true, <code>written_outputs</code> includes <code>receipt</code> and
+<code>failed_output</code> is <code>html</code>. Keep the receipt. Inspect the failed destination
+and retry the missing views with fresh filenames. A separate <code>report</code>
+command verifies the evidence again. See the
+<a href="../../reference/cli/#workflow-plan-commands">workflow output rules</a>.</p>
+<p>If publication reports a directory sync error after the final rename,
+the package may already exist. Keep it and verify it independently before
+retrying. A failed publication command provides no verification result.</p>
+<p>Read gains, losses, ties and critical examples alongside matched counts.
+The signed delta is subject minus baseline. Missing scores are null.
+The signed profile gives outer identification bounds. At the scenario
+or unit level they allow an incomplete side to span the full scale.
+Use <code>report --explain</code> for tighter bounds that retain known sibling
+grades. For example, suppose the baseline passes both variants of a
+binary scenario and the subject fails one with the other missing.
+The scenario change can only be −1. The pair remains incomplete and
+a critical failure still blocks. For mean ratings of one and one
+against one and a missing grade, the change ranges from −1/2 to zero.</p>
+<p>These ranges address missing grades separately from sampling uncertainty.
+Never average different metrics or use chart area as a decision.
+The owner records their decision outside the report.</p>
+<p>A recipient can replay an intact package under its original rules or check
+a separate <a href="../../reference/api-guide/">linked rescore</a> on complete observations.
+Look for unresolved pairs across the entire package, including descriptive
+workflows. A dispute may have a valid adjudication, and a missing answer can
+block a rescore without any dispute.
+Changed inputs, tools, protected tests, judge settings or deployment identity
+require new collection for this profile. Missing records remain unresolved.
+An incompatible plan cannot be substituted. For compatible local factorial
+diagnostics, <code>paired_settings</code> remains unsigned and provides no causal proof.</p>
+<h3 id="explain-a-result">Explain a result<a class="headerlink" href="#explain-a-result" title="Permanent link">&para;</a></h3>
+<p>Use <code>--explain</code> with <code>report</code> to inspect each deployment's observed
+failures, ratings and conditional usage. Start with a fresh directory
+and the same installed wheel as the <a href="#try-a-small-review">small review</a>.</p>
+<div class="codehilite"><pre><span></span><code>python<span class="w"> </span>examples/workflow_review/generate.py<span class="w"> </span>contrast<span class="w"> </span>--selection<span class="w"> </span>intake<span class="w"> </span>writing<span class="w"> </span>--compact<span class="w"> </span>--reject
+invarlock<span class="w"> </span>evaluate<span class="w"> </span>contrast/plan.json<span class="w"> </span>--workflow-trust<span class="w"> </span>contrast/trust.json<span class="w"> </span>--signing-key<span class="w"> </span>contrast/signing.pem
+invarlock<span class="w"> </span>report<span class="w"> </span>contrast/evidence<span class="w"> </span>--trust-profile<span class="w"> </span>contrast/trust.json<span class="w"> </span>--explain<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--html<span class="w"> </span>contrast/details.html<span class="w"> </span>--insights<span class="w"> </span>contrast/details.json
+invarlock<span class="w"> </span>report<span class="w"> </span>contrast/evidence<span class="w"> </span>--trust-profile<span class="w"> </span>contrast/trust.json<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--case-id<span class="w"> </span>intake/t0-case0/v0<span class="w"> </span>--explain<span class="w"> </span>--html<span class="w"> </span>contrast/selected.html
+</code></pre></div>
+
+<p>The synthetic review verifies and reports a regression. Expand the first
+intake variant. The subject omitted a field. Both sides succeeded on just
+one of the two matched intake variants. The missed variant still counts
+against the policy. The explanatory values are unsigned, and the owner
+decision stays open.</p>
+<p>Use the exact workflow, scenario and variant ID from the profile. Repeat
+<code>--case-id</code> for up to 50 distinct pairs. Selected rows open in HTML and
+the terminal narrows its variant details. All workflow summaries, critical
+warnings and original decisions remain in scope. The HTML and JSON files
+still include the complete review. An evidence link may lead to a shard
+containing several cases. Keep these files within the authorized audience.</p>
+<p>Plain text and HTML flag synthetic measurements and manual referrals.
+For a manually referred answer with reviewer ballots, <code>mechanical: 1</code>
+can mean eligibility for rating. The referral supplies no software test
+result. A ballot signature identifies the key used to sign the record.
+It cannot establish authorship or independence.</p>
+<ul>
+<li>In <code>explanation.variants</code>, an empty issue list means no listed
+  mechanical failure. Inspect the grade and pending reviews separately.
+  A wrong unit, refused action or incorrect field describes the record.
+  Those labels cannot establish why a model failed. Checking source IDs
+  cannot establish support for a claim.
+  If <code>sources</code> lists <code>A</code> and <code>B</code>, either label satisfies the citation
+  check by itself. To require both, include <code>[A]</code> and <code>[B]</code> as separate
+  strings in <code>required</code>. An absent required marker then adds
+  <code>required_citation_missing</code> alongside <code>missing_required</code>.
+  Inspect the full issue list. A missing field can coexist with incorrect
+  values in other fields. A denied call and a checker interruption can
+  both appear even when the signed status names just one.</li>
+<li>For workflows with infrastructure failures, compare the primary count
+  with the number of affected variants. A session can reach its length
+  limit and its starting-behavior check can also fail to run. The length
+  limit still determines the original grade. Deployment, checker and
+  rating counts can overlap. Count each affected variant once per side
+  and keep failed rating trials separate.</li>
+<li>For actions, inspect the last state, the required writes and the answer
+  separately. An extra permitted read need not change the outcome. A final
+  state can hide a temporary effect, so check the ordered trace when an
+  intermediate action matters. If <code>report --explain</code> shows
+  <code>terminal_call_trailing_text</code>, inspect the entire last reply. A reply
+  such as <code>{"call":"lookup","arguments":{}} Done</code> is a final answer.
+  The simulator requires one JSON object on a tool turn. It never sends
+  the leading request or counts a denial for that reply.</li>
+<li>In a defect report, check whether the submitted example actually
+  disagreed with the expected result. If the example was outside the test
+  plan, its behavior is unknown. It cannot satisfy a rule requiring a
+  demonstrated failing example, even if another test showed a real defect.
+  For repairs, compare how many checks were fixed, still failed, stayed
+  correct or regressed. Check the paired count first. An interrupted run
+  can leave only a subset, and a whole-suite digest alone cannot show
+  which tests changed. Behavior checks do not establish whether the reason
+  for an edit or a no-change answer is correct. Review that claim separately.</li>
+<li>Trial states separate numeric marks, explicit abstentions, malformed
+  responses, infrastructure failures and skipped ratings. Disagreement
+  means unequal numeric marks. An incomplete group with no observed
+  disagreement is inconclusive. Repeats of a judge do not add independent
+  reviewers. An adjudicator can be consulted even after both reviewers
+  abstain. Signed ballots alone cannot establish independent reading.</li>
+<li>For masked reviewers, <code>explanation.reviewer_coverage</code> separates the
+  primary ballots from the adjudicator on each side. Missing answers
+  have no assigned ballots. A variant with an abstention can be marked
+  disputed without a numeric disagreement. The workflow's disputed
+  list counts each affected variant once across both sides. Numeric
+  trial counts and rating ranges include unused adjudicator marks.
+  For example, primary marks of one and one with an unused mark of
+  zero give a range of one and zero primary conflicts. A grade can
+  also be present when only the adjudicator returned a number.
+  A numeric ballot can coexist with an interrupted behavior check and
+  an ungraded answer. None of these counts changes the policy or
+  establishes reviewer quality.</li>
+<li>A very small change can round to zero. For v2 ratings,
+  <code>explanation.rounded_unit_delta_sign</code> gives the sign of the mean change
+  (subject minus baseline) by workflow when all units are graded, the
+  displayed change is zero and every non-tied unit moved in the same
+  direction. A positive change is worse on a lower-is-better metric.
+  Mixed gains and losses can cancel. An absent sign does not prove equality.</li>
+<li><code>explanation.paired_usage</code> selects variants where both sides attained
+  the best score, one for higher or zero for lower. Compare the included
+  IDs with <code>workflows[].counts</code> for all work. A model can use fewer tokens
+  on this subset while using more across the run. Empty subsets report
+  null usage. Check tokenizer identities before comparing token counts.
+  The synthetic provider counts words and message allowances.</li>
+<li>Attempts count per-variant admissions. Token and time sums include
+  retained deployment replies only. They exclude unobserved work and
+  separate judge use. Batch replies can repeat the entire batch time.
+  Continuous sessions can include waits between turns. Overlapping times
+  cannot determine elapsed job time, throughput or a bill. Keep metered
+  costs and the operator's wall clock separately.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["content.code.copy", "navigation.sections", "navigation.expand", "navigation.tabs", "navigation.top", "search.highlight", "search.suggest", "toc.follow"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+        <script src="../../assets/javascripts/mathjax.js"></script>
+      
+        <script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+      
+    
+  </body>
+</html>

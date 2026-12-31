@@ -705,6 +705,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../user-guide/workflow-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../user-guide/evidence-and-verification/" class="md-nav__link">
         
   
@@ -2405,8 +2433,8 @@ defense in depth; they are not accepted as cryptographic proof.</p>
 <h2 id="5-verify-independently">5. Verify independently<a class="headerlink" href="#5-verify-independently" title="Permanent link">&para;</a></h2>
 <p>Supply independent artifact digests for both models, the schedule digest,
 the exact policy, both runtime digests and the expected evidence signer.
-If either provider is <code>llama_cpp</code>, also supply the approved normalized-request
-digest. The verifier needs its own identity and signing key.</p>
+If either side uses <code>llama_cpp</code> or <code>vllm_offline</code>, also supply the approved
+normalized-request digest. The verifier needs its own identity and signing key.</p>
 <p>A completed native verification writes a signed receipt outside the pack.
 It can record an intact comparison that failed policy, or an integrity
 failure. An unsupported pack or report format stops verification before

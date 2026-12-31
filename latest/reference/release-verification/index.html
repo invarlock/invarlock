@@ -705,6 +705,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../user-guide/workflow-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../user-guide/evidence-and-verification/" class="md-nav__link">
         
   
@@ -2269,7 +2297,7 @@ version, source and metadata.</p>
 <tbody>
 <tr>
 <td>Core</td>
-<td>Engine, contracts, four maintained provider integrations, offline judge import and replay, verification and reporting</td>
+<td>Engine, contracts, maintained provider integrations, offline judge import and replay, verification and reporting</td>
 </tr>
 <tr>
 <td><code>invarlock[diagnostics]</code></td>
@@ -2285,6 +2313,10 @@ version, source and metadata.</p>
 </tr>
 </tbody>
 </table>
+<p>The optional <a href="https://github.com/invarlock/invarlock/tree/main/runtime/native-canonical">native JSON encoder</a>
+is built separately for the host. It is outside the core release archive
+pair and has its own version. Offline vLLM execution uses a separate
+runtime image. Checking the provider entry point does not load a model.</p>
 <p>The local and OpenAI-compatible collectors do not require the Inspect
 extra. Native model execution still needs the appropriate backend,
 runtime resources and model artifacts. The source-only <code>hf</code> dependency
@@ -2472,7 +2504,7 @@ preserves the rejection.</p>
 <tbody>
 <tr>
 <td>Minimal core</td>
-<td><code>pip check</code>, CLI, all four provider entries, llama.cpp and TensorRT-LLM conformance, quickstart and retained deployment receipt. NumPy and Pillow must be absent.</td>
+<td><code>pip check</code>, CLI, all five provider entries, llama.cpp and TensorRT-LLM conformance, quickstart and retained deployment receipt. NumPy and Pillow must be absent.</td>
 </tr>
 <tr>
 <td>Captured examples</td>
@@ -2581,10 +2613,11 @@ successful upload are separate events.</p>
 </ol>
 <p>Before tagging, compare the wheel and source descriptions and render their
 exact Markdown with the pinned PyPI renderer. The check requires one image
-for each of <code>invarlock-logo.svg</code>, <code>quickstart-report.png</code>,
-<code>mistral-review.gif</code> and <code>evaluation-verification-flow.svg</code>, with URLs
-pinned to the candidate tag. Rendering cannot establish that the remote
-images will load after publication.</p>
+for each of <code>invarlock-logo.svg</code>, <code>quickstart-report.png</code>, <code>workflow-review.gif</code>
+and <code>evaluation-verification-flow.svg</code>. Only the workflow demo is embedded
+as a GIF. The check also requires links to both MP4 videos and the Mistral
+evidence. These images and links must use the candidate tag. Check the
+live destinations after publication.</p>
 <p>The release workflow invokes the documentation publisher only after
 production publication and the installed-wheel check succeed. It builds
 from the tagged commit, removes the leading <code>v</code> for the versioned directory,

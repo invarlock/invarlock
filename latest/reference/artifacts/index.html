@@ -705,6 +705,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../user-guide/workflow-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../user-guide/evidence-and-verification/" class="md-nav__link">
         
   
@@ -2186,7 +2214,7 @@ a native runtime capture. Check the format before choosing a verifier.</p>
 The checksum list covers 22 payload files. The manifest binds that list
 and the payload references. The signature authenticates the manifest.
 Each optional observation adds one payload and one checksum entry.</p>
-<p><a href="../../assets/reference-evidence-dependency.svg"><img alt="Six input identities, fifteen evidence files and one paired-record file form the required payload. The verifier signs a separate receipt." src="../../assets/reference-evidence-dependency.svg" /></a></p>
+<p><a href="../../assets/reference-evidence-dependency.svg"><img alt="Six input identities, fifteen evidence files and one paired-record file form the required payload. For llama.cpp or offline vLLM the verifier must supply the approved request digest. The verifier signs a separate receipt." src="../../assets/reference-evidence-dependency.svg" /></a></p>
 <h2 id="directory-layout">Directory layout<a class="headerlink" href="#directory-layout" title="Permanent link">&para;</a></h2>
 <div class="codehilite"><pre><span></span><code>evidence/
 ├── manifest.json
@@ -2558,9 +2586,10 @@ receipt.</p>
 <p>Multiple verifiers can issue separate receipts for the same immutable manifest.
 They can use distinct verifier identities and keys. Each must independently
 supply the expected artifact, schedule, policy, runtime, and evidence-signer
-anchors, plus the normalized-request anchor required for GGUF evidence. The
-policy bytes must match the policy material already bound by the pack; a
-different policy requires a newly evaluated evidence bundle.</p>
+anchors. Include the normalized-request digest if either side uses
+<code>llama_cpp</code> or <code>vllm_offline</code>. The policy bytes must match the policy
+material already bound by the pack. A different policy requires a newly
+evaluated evidence bundle.</p>
 <h2 id="related-documentation">Related documentation<a class="headerlink" href="#related-documentation" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../contracts/">Public contracts</a> defines the manifest schema, canonical JSON,

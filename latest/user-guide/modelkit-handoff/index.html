@@ -832,6 +832,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../workflow-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../evidence-and-verification/" class="md-nav__link">
         
   
@@ -2264,7 +2292,7 @@ and <code>candidate</code> to the unpacked directory the consumer will load.</p>
 </tr>
 <tr>
 <td><code>technical_anchors.request_digest</code></td>
-<td>Independently selected SHA-256 digest of the complete canonical normalized evaluation request; required when either side uses GGUF/<code>llama_cpp</code>, optional otherwise</td>
+<td>Independently selected SHA-256 digest of the complete canonical normalized evaluation request. Required when either side uses <code>llama_cpp</code> or <code>vllm_offline</code></td>
 </tr>
 <tr>
 <td><code>envelope</code></td>
@@ -2284,15 +2312,15 @@ and <code>candidate</code> to the unpacked directory the consumer will load.</p>
 </tr>
 </tbody>
 </table>
-<p>Supply <code>request_digest</code> whenever either side uses GGUF/<code>llama_cpp</code>, and for other
-providers when acceptance requires the exact evaluated context,
+<p>Supply <code>request_digest</code> when either side uses <code>llama_cpp</code> or <code>vllm_offline</code>.
+For other providers, supply it when acceptance requires the exact context,
 including the request's generation settings, scorer configuration, security
 settings, and observation payload references. The example passes this expectation
 to the public verifier and rejects a mismatch even when both package mappings
 and signatures are valid. It does not infer the expected digest from the incoming
-evidence. For non-GGUF evidence, omitting the field preserves the existing artifact, runtime, schedule,
-policy and signer checks; omission does not establish an independently selected
-complete-request match.</p>
+evidence. Where omission is allowed, the artifact, runtime, schedule,
+policy and signer checks still apply. They cannot establish an independently
+selected complete-request match.</p>
 <p>The current replay checks this expectation against the evidence manifest also
 bound by the acceptance envelope's receipt. It does not retroactively claim that
 an older receipt recorded a request anchor. Requiring a particular verifier

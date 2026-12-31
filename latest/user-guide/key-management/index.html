@@ -854,6 +854,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../workflow-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../evidence-and-verification/" class="md-nav__link">
         
   
@@ -2257,7 +2285,9 @@ cat<span class="w"> </span>.keys/verifier.fingerprint
 isolate the two roles on separate workers. Limit read access and protect
 stored keys with encryption. The CLI has no direct KMS or HSM interface.
 A managed signer integration would have to preserve the exact signing bytes.</p>
-<p>As an alternative, the following OpenSSL commands illustrate both roles.
+<p>As an alternative, use OpenSSL with Ed25519 support. On macOS, check
+<code>openssl version</code> first. If the system LibreSSL reports <code>Algorithm ED25519
+not found</code>, use OpenSSL 3 or the example script above.
 Run each key command in its own protected environment with a fresh filename.
 The tutorial below continues to use the files in <code>.keys/</code>.</p>
 <div class="codehilite"><pre><span></span><code><span class="nb">umask</span><span class="w"> </span><span class="m">077</span>
@@ -2339,8 +2369,9 @@ above. The two repeated-digit runtime digests identify the test fixtures.</p>
 <span class="w">  </span>--verifier-identity<span class="w"> </span>release-verifier
 </code></pre></div>
 
-<p>When either side uses <code>llama_cpp</code>, also pass the independently approved
-<code>--expected-request-digest</code>. It is optional for other native providers.
+<p>When either side uses <code>llama_cpp</code> or <code>vllm_offline</code>, also pass the
+independently approved digest with <code>--expected-request-digest</code>. This pin is
+optional for other native providers.
 Supplying that digest selects a native v2 receipt. You can also provide
 the policy and anchors together in a native <code>--trust-profile</code> instead of
 the individual flags.</p>

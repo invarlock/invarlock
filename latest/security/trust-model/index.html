@@ -705,6 +705,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../user-guide/workflow-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../user-guide/evidence-and-verification/" class="md-nav__link">
         
   
@@ -2443,7 +2471,7 @@ fingerprints of these keys independently before relying on their signatures.</p>
 </tr>
 <tr>
 <td><span class="arithmatex">\(d_{\mathcal Q}\)</span></td>
-<td>Normalized-request digest, required for either <code>llama_cpp</code> side and optional otherwise</td>
+<td>Normalized-request digest, required when either side uses <code>llama_cpp</code> or <code>vllm_offline</code> and optional otherwise</td>
 </tr>
 </tbody>
 </table>
@@ -2555,7 +2583,7 @@ what the submitter claimed about the image.</p>
 <tr>
 <td>Normalized-request digest</td>
 <td>Approved deployment request or release configuration</td>
-<td>The canonical request agrees, including bound GGUF controls when present.</td>
+<td>The canonical request agrees, including any bound GGUF or offline vLLM settings.</td>
 </tr>
 <tr>
 <td>Verifier identity and fingerprint</td>
@@ -2719,7 +2747,7 @@ policy verdict and overall decision.</p>
 </tr>
 <tr>
 <td>v2</td>
-<td>Includes the normalized-request digest. The reader must supply it independently. Required for any <code>llama_cpp</code> side.</td>
+<td>Includes the normalized-request digest. The reader must supply it independently. Required when either side uses <code>llama_cpp</code> or <code>vllm_offline</code>.</td>
 </tr>
 </tbody>
 </table>

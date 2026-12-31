@@ -705,6 +705,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../user-guide/workflow-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../user-guide/evidence-and-verification/" class="md-nav__link">
         
   
@@ -2569,13 +2597,15 @@ inspected without editing the import example.</p>
 <p>The core <code>invarlock.judge_measurements</code> module exposes
 <code>collect_configured</code> for installed execution and a lower-level <code>collect</code> API for
 callers that construct their own Inspect model. Both use the same admitted-call
-checkpoint. Installed live collection requires exactly Inspect <code>0.3.263</code>,
-OpenAI <code>3.13.0</code>, Anthropic <code>1.6.0</code>, Google Gen AI <code>2.24.0</code>, and
-<code>httpx==0.28.1</code> and <code>httpx2==2.12.0</code>. It supports pinned Inspect integrations for <code>openai/</code>,
-<code>anthropic/</code>, <code>google/</code>, and <code>openrouter/</code> graders with one attempt per trial,
-zero collector retries, no tools or Inspect result cache, and no inherited model
-settings.
-If a provider returns after <code>request_timeout_seconds</code>, Inspect collection
+checkpoint.</p>
+<p>For live collection, the <code>judge</code> extra pins Inspect <code>0.3.263</code>,
+<code>httpx==0.28.1</code> and <code>httpx2==2.12.0</code>. It supplies OpenAI <code>3.13.0</code>,
+Anthropic <code>1.6.0</code> and Google Gen AI <code>2.24.0</code>. Preflight checks Inspect, both
+HTTP clients and the SDK selected by the grader prefix. Supported prefixes
+are <code>openai/</code>, <code>anthropic/</code>, <code>google/</code> and <code>openrouter/</code>. The collector makes
+one attempt per trial with no retries, tools, Inspect result cache or
+inherited model settings.</p>
+<p>If a provider returns after <code>request_timeout_seconds</code>, Inspect collection
 records an ambiguous timeout even when the response contains a rating. An
 admitted call without a retained result is also ambiguous. Neither case is
 retried. <code>verify</code> and <code>report</code> make no provider calls.</p>
@@ -2675,7 +2705,8 @@ frozen-answer v3 requests.</p>
 available SDK cost fields support accounting, but do not verify a provider invoice.</p>
 <h2 id="native-local-judge-collection">Native local judge collection<a class="headerlink" href="#native-local-judge-collection" title="Permanent link">&para;</a></h2>
 <p>Select <code>runtime-provider-judge</code> to grade frozen text with a local
-<code>hf_transformers</code> checkpoint or <code>llama_cpp</code> GGUF artifact. The judge is distinct
+<code>hf_transformers</code> checkpoint, <code>llama_cpp</code> GGUF artifact or
+<a href="../runtime-providers/#offline-vllm-text">offline vLLM text profile</a>. The judge is distinct
 from the baseline and subject models whose answers it grades. This profile runs
 the judge through InvarLock's authenticated native runtime, with local model
 files, a pinned OCI image and network-disabled execution. No hosted SDK,
@@ -2696,20 +2727,26 @@ The separate collection configuration requires exactly three fields.</p>
 </code></pre></div>
 
 <p>The two reservations above cover one case, two sides and one 128-token rating
-per side. Both bounds must cover the complete planned schedule. This collector
-retains one source per trial, so collection supports at most 1,000 trials,
-or 500 cases with one rating per side. Context size,
-seed, batch size and timeout belong to the authenticated model runtime settings.
+per side. Both bounds must cover the complete planned schedule. For more than
+1,000 planned trials the local collector groups consecutive trials into
+at most 1,000 sources of up to 16 trials each. Every trial retains its
+identity. A source must still fit 16 MiB and the measurement budget can
+bind earlier. Grouping does not increase the number of independent units
+or change the analysis. Only <code>vllm_offline</code> permits physical batching.
+Its native judge uses the batch profile and submits at most 16 trials per
+source. Strict generation still requires <code>batch_size=1</code>. Context size, seed,
+batch size and timeout belong to the authenticated model runtime settings.
 This profile rejects the hosted <code>invocation_timeout_seconds</code> option. The private
-request workspace holds a separate admission and retained result for each trial.
-Completed trials are reusable for unchanged inputs. An admission without its
-result is ambiguous and cannot silently execute again. Retained measurements
-are bounded to 384 MiB, including duplicated observations and outputs. Before
-each new inference, the collector counts exact retained bytes and reserves a
-48 MiB allowance for the next trial, including its 16 MiB source, JSON
-escaping and repeated trial data, plus a 1 MiB envelope. At eight or more
-planned trials, the worst-case total exceeds 384 MiB. Supply durable
-checkpoints through the CLI workspace or the SDK checkpoint directory.
+request workspace holds a separate admission and result for each source.
+An offline vLLM source can group trials even on small schedules. Completed
+sources are reusable for unchanged inputs. An admission without its result
+is ambiguous and cannot silently execute again. Retained measurements are
+bounded to 384 MiB, including duplicated observations and outputs. Before
+admitting another source, the collector counts exact retained bytes and
+reserves 48 MiB for the next 16 MiB source, JSON escaping and repeated trial
+data, plus a 1 MiB envelope. At eight or more planned sources, the worst-case
+total exceeds 384 MiB. Supply durable checkpoints through the CLI workspace
+or the SDK checkpoint directory.
 This incremental reservation allows larger schedules when actual outputs are
 small. If another source cannot fit, collection stops before the next admission,
 preserves completed shards, and does not publish incomplete evidence.</p>
@@ -2738,8 +2775,8 @@ the frozen-answer collection and existing <code>judge_import</code> route, trans
 unchanged runs, plan, measurements and analysis policy for publication.
 See the
 <a href="https://github.com/invarlock/invarlock/blob/main/examples/native-local-judge/README.md">runnable local judge example</a>
-for both providers, container setup and generation of complete frozen-answer v3
-request files. Its fixture pair demonstrates setup only.</p>
+for the HF Transformers and llama.cpp fixtures, container setup and generation
+of complete frozen-answer v3 request files. These fixtures demonstrate setup only.</p>
 <p>The plan declares <code>judge.model_identity.kind: local_weights</code> and binds
 <code>weights_sha256</code> to <code>artifact_identity_sha256</code> of the complete canonical artifact
 identity. This binds the provider's model, immutable revision, checkpoint or GGUF
@@ -2836,6 +2873,12 @@ request, response, endpoint and normalized ratings to the frozen plan. Completed
 checkpoints can be reused unchanged. An admitted request without its retained
 result is ambiguous and cannot be automatically repeated. Replay, verification
 and reporting remain offline and need only core InvarLock.</p>
+<p>A reply can contain plausible rating text alongside an explicit refusal,
+filter indicator or provider error. The compatible collector records such
+an exchange as an unsuccessful trial. A current verifier rejects it if the
+retained attempt instead claims a completed rating. Preserve earlier
+records and their pinned reader for historical review. Do not reuse a
+contradictory response as a new rating.</p>
 <p>The authored service family and returned model identifiers or fingerprints are
 service observations. They do not establish the underlying weights, backend
 binary or host identity. Use <code>runtime-provider-judge</code> for authenticated direct
@@ -3173,7 +3216,11 @@ increasing the number of independent cases.</p>
 <td style="text-align: right;">2 MiB</td>
 </tr>
 <tr>
-<td>Direct local or OpenAI-compatible collection</td>
+<td>Direct local collection</td>
+<td style="text-align: right;">Up to 16,000 planned trials in 1,000 bounded sources</td>
+</tr>
+<tr>
+<td>OpenAI-compatible collection</td>
 <td style="text-align: right;">1,000 planned calls</td>
 </tr>
 <tr>

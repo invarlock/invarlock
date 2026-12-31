@@ -705,6 +705,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../user-guide/workflow-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../user-guide/evidence-and-verification/" class="md-nav__link">
         
   
@@ -1726,6 +1754,106 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#workflow-review-api" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Workflow review API
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Workflow review API">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#qualify-workflow-schedules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Qualify workflow schedules
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#operator-supplied-simulators" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Operator-supplied simulators
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#separate-checkers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Separate checkers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ordered-project-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Ordered project checks
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Ordered project checks">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#use-the-built-in-worker" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use the built-in worker
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#use-an-operator-supplied-harness" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use an operator-supplied harness
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#replay-and-inspect-individual-examples" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Replay and inspect individual examples
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2470,6 +2598,106 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#workflow-review-api" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Workflow review API
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Workflow review API">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#qualify-workflow-schedules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Qualify workflow schedules
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#operator-supplied-simulators" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Operator-supplied simulators
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#separate-checkers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Separate checkers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ordered-project-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Ordered project checks
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Ordered project checks">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#use-the-built-in-worker" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use the built-in worker
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#use-an-operator-supplied-harness" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use an operator-supplied harness
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#replay-and-inspect-individual-examples" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Replay and inspect individual examples
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2737,8 +2965,12 @@ raise <code>EvidenceVerificationError</code> before the report is rendered.</p>
 run, inspect both selected images with Docker or Podman and supply those exact
 identities in <code>runtime_image_digests</code>. For these repository references,
 use the matching manifest digests from the engine’s <code>RepoDigests</code>. For a
-local build, use its full image ID as both the reference and the digest.
-This example assumes native deterministic evidence without GGUF.</p>
+local build, use its full image ID as both the reference and the digest
+where supported. The native <a href="../runtime-providers/#offline-vllm-text">vLLM provider</a>
+requires a repository digest.</p>
+<p>This example uses native receipt v1. For <code>llama_cpp</code> or <code>vllm_offline</code> on
+either side, supply the same independent <code>expected_request_digest</code> to both
+verification calls and use receipt v2.</p>
 <p>The result types are:</p>
 <table>
 <thead>
@@ -3386,10 +3618,12 @@ to <code>verify_evidence</code>. Reopening the display paths could read differen
 For native packs, supply the receipt and pack paths plus the independent policy,
 baseline and subject artifact-identity digests, canonical schedule digest,
 baseline and subject runtime digests, expected evidence signer, expected
-verifier identity, expected verifier fingerprint, and the optional normalized-
-request digest. The request digest is required for GGUF evidence. It verifies the receipt
-signature and embedded public-key fingerprint, then compares every statement
-binding with those caller-owned values and the supplied pack manifest.</p>
+verifier identity and expected verifier fingerprint. Omit the request digest
+for receipt v1. Supply the independently approved <code>expected_request_digest</code>
+for every v2 receipt. Use v2 if either side uses <code>llama_cpp</code> or
+<code>vllm_offline</code>. The reader verifies the receipt signature and embedded
+public-key fingerprint, then compares every statement binding with the
+caller-owned values and the supplied pack manifest.</p>
 <p>The function returns <code>ReceiptVerification</code>. Check <code>ok</code> before reading the
 statement, then check <code>statement["verdict"]["ok"]</code> separately. A valid
 signature can authenticate a rejection. For native receipts the request
@@ -3659,6 +3893,424 @@ for complete signatures, independent trust preparation and family boundaries.</p
 <li><a href="../reports/">Reports and receipts</a> explains the trust meaning of result and
   receipt objects.</li>
 </ul>
+<h2 id="workflow-review-api">Workflow review API<a class="headerlink" href="#workflow-review-api" title="Permanent link">&para;</a></h2>
+<p>Import <code>workflows</code> from <code>invarlock.engine</code>. Use <code>pathlib.Path</code> arguments.
+The <a href="../../user-guide/workflow-review/">workflow guide</a> describes the
+independent approval step and the generated inputs.</p>
+<p>Read the returned <code>format</code> before consuming a profile. For a v2 plan,
+inspect each workflow's <code>pending_critical</code> and <code>critical_failures</code> alongside
+<code>unresolved</code>. For a rated v2 observation, <code>fractions.Fraction</code> can read
+any non-null <code>score_exact</code> or entry of <code>rating_values_exact</code>. The
+<a href="../contracts/#workflow-plan-and-review">contract</a> defines both versions.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">workflows</span>
+
+<span class="n">plan</span><span class="p">,</span> <span class="n">trust</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">&quot;run/plan.json&quot;</span><span class="p">),</span> <span class="n">Path</span><span class="p">(</span><span class="s2">&quot;run/trust.json&quot;</span><span class="p">)</span>
+<span class="n">key</span><span class="p">,</span> <span class="n">journal</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">&quot;run/signing.pem&quot;</span><span class="p">),</span> <span class="n">Path</span><span class="p">(</span><span class="s2">&quot;run/journal&quot;</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">workflows</span><span class="o">.</span><span class="n">preflight</span><span class="p">(</span><span class="n">plan</span><span class="p">,</span> <span class="n">trust</span><span class="p">))</span>
+<span class="k">for</span> <span class="n">role</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;baseline&quot;</span><span class="p">,</span> <span class="s2">&quot;subject&quot;</span><span class="p">,</span> <span class="s2">&quot;checks&quot;</span><span class="p">,</span> <span class="s2">&quot;judge&quot;</span><span class="p">):</span>
+    <span class="n">workflows</span><span class="o">.</span><span class="n">collect</span><span class="p">(</span><span class="n">plan</span><span class="p">,</span> <span class="n">trust</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">journal</span><span class="p">,</span> <span class="n">role</span><span class="p">)</span>
+<span class="n">workflows</span><span class="o">.</span><span class="n">publish</span><span class="p">(</span><span class="n">plan</span><span class="p">,</span> <span class="n">trust</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">journal</span><span class="p">,</span> <span class="n">Path</span><span class="p">(</span><span class="s2">&quot;run/evidence&quot;</span><span class="p">))</span>
+<span class="n">review</span> <span class="o">=</span> <span class="n">workflows</span><span class="o">.</span><span class="n">verify</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="s2">&quot;run/evidence&quot;</span><span class="p">),</span> <span class="n">trust</span><span class="p">)</span>
+</code></pre></div>
+
+<p>For each <code>hosted_chat</code> side, pass a separate <a href="../../user-guide/workflow-review/#authorize-one-hosted-side">service permit</a>
+to <code>collect</code>, for example
+<code>workflows.collect(plan, trust, key, journal, "subject", service=Path("subject-permit.json"))</code>.
+This sends model-visible data to the service and can incur charges.
+The permit must cover the plan, side and full <code>max_calls</code> from preflight.
+Omit <code>service</code> for local stages. Preflight and verification stay offline.
+For OpenRouter, select <a href="../../user-guide/workflow-review/#use-native-functions-on-openrouter"><code>openrouter-tools-v1</code></a>
+in the deployment settings to send typed function declarations and
+call IDs. Use the same <code>collect</code> and simulator interfaces.
+Set the optional <a href="../contracts/#hosted-workflow-deployments">per-call metadata limit</a>
+in <code>settings.max_call_metadata_bytes</code> before computing <code>artifact</code>.
+<code>workflows.storage_requirements(plan, trust)</code> reserves that many bytes
+per possible tool turn, defaulting to 768.</p>
+<p>For native tool workloads, <code>workflows.preflight(plan, trust, probe_tool_turn=True)</code>
+checks that each native tokenizer repeatedly distinguishes
+<a href="../../user-guide/workflow-review/">sampled synthetic tool calls and observations</a>.
+This opt-in check does not collect model outputs.</p>
+<p>Use <code>workflows.preflight(plan, trust, parallel=True)</code> to overlap the two
+deployment checks on CPU. The default is serial. Native workers authenticate
+and tokenize their inputs. Hosted estimates use request bytes plus the
+declared overhead. For the <code>"checks"</code> stage, <code>collect</code>
+accepts <code>check_workers=1</code> through <code>16</code> to limit concurrent software
+checks within a batch. The default is one. The host retains control of
+admission, signing and ordered publication.</p>
+<p>For each continuous deployment, the preflight result under
+<code>["deployments"][side]</code> includes requested <code>concurrency</code> and the
+<a href="../contracts/#workflow-plan-and-review">response frame ceiling</a>
+in <code>effective_concurrency</code>. Compare both with <code>["scheduler"]["peak_requests"]</code>
+in the collection result when the scheduler ran.</p>
+<p>At every continuous width, <code>max_opening_concurrency</code> also bounds the
+first admissions by queue size and the active token limit. The
+<code>shortest_opening_tokens_at_cap</code> field gives the tokens needed for
+the shortest openings at the requested width, including the output
+reserve per slot. It is null when there are too few openings. Later
+turns and actual GPU capacity can further limit throughput.</p>
+<p>For a continuous deployment or judge stage, pass <code>control=Path("control.json")</code>
+to <code>collect</code> for <a href="../../user-guide/workflow-review/#control-continuous-collection">operator controls</a>.
+<code>max_batches</code> counts new durable slots. The return value includes <code>complete</code>,
+the number of retained <code>records</code> and, when the scheduler ran, per-invocation
+<code>scheduler</code> statistics. Peak reservations include output allowances.</p>
+<p><code>expectations(plan_object, signer_fingerprint)</code> returns the approval fields.
+<code>providers()</code> lists session providers. <code>ballot(tasks, key, decisions, output)</code>
+signs a masked assignment. <code>render_report(evidence, trust, html=path)</code> verifies
+again. <code>verify_receipt(evidence, trust, receipt, fingerprint, identity)</code>
+requires the exact external receipt and approved verifier.</p>
+<p>For <code>workflows.ballot</code>, provide one decision per token in <code>tasks["items"]</code>.
+Use a number in [0, 1] or <code>None</code> for scalar items. For an item containing
+<code>criteria</code>, supply the entire criterion ID map. For example, a reviewer
+who found an unsupported return count could record the following decision.</p>
+<div class="codehilite"><pre><span></span><code><span class="p">{</span><span class="nt">&quot;shipments&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;pass&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;returns&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;fail&quot;</span><span class="p">}</span>
+</code></pre></div>
+
+<p>Store that object at <code>decisions[token]</code> for the corresponding item.</p>
+<p>Use <code>"abstain"</code> for an obligation that cannot be assessed. Reviewers
+must check each assignment before signing. The function checks the
+reviewer key, task shape and complete decision set. The verifier checks
+the signed decisions against assignments reconstructed from the plan
+and both frozen answers. See <a href="../../user-guide/workflow-review/#require-separate-marks">require separate marks</a>.</p>
+<p>For an <a href="../../user-guide/workflow-review/#use-an-automatic-panel">automatic panel</a>,
+use the separate signing API. Keep the private key outside the inference
+worker. The call takes a decoded assignment, two paths and a mapping
+from each assigned token to one trial.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">invarlock</span><span class="w"> </span><span class="kn">import</span> <span class="n">workflows</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">sign_trials</span><span class="p">(</span><span class="n">tasks</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">trials</span><span class="p">,</span> <span class="n">output</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">approved_assignment</span><span class="p">,</span> <span class="n">approved_member</span><span class="p">):</span>
+    <span class="n">workflows</span><span class="o">.</span><span class="n">machine_ballot</span><span class="p">(</span>
+        <span class="n">tasks</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">trials</span><span class="p">,</span> <span class="n">output</span><span class="p">,</span>
+        <span class="n">expected_tasks</span><span class="o">=</span><span class="n">approved_assignment</span><span class="p">,</span>
+        <span class="n">expected_machine</span><span class="o">=</span><span class="n">approved_member</span><span class="p">,</span>
+    <span class="p">)</span>
+</code></pre></div>
+
+<p>Obtain both values independently. Use <code>invarlock.workflows.contracts.digest</code>
+on the approved assignment reconstructed from frozen answers and on the
+corresponding member of the approved plan. Reading both pins from the
+incoming assignment would defeat this check.</p>
+<table>
+<thead>
+<tr>
+<th>Trial <code>status</code></th>
+<th><code>response</code></th>
+<th><code>decision</code> supplied to the signer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>graded</code></td>
+<td>SHA-256 of the exact reply</td>
+<td>Number in [0, 1] or complete criterion map with a definite score</td>
+</tr>
+<tr>
+<td><code>abstained</code></td>
+<td>SHA-256 of the exact reply</td>
+<td><code>None</code> for a scalar or complete marks with at least one abstention and no failure</td>
+</tr>
+<tr>
+<td><code>malformed</code></td>
+<td>SHA-256 of the exact reply</td>
+<td><code>None</code></td>
+</tr>
+<tr>
+<td><code>infrastructure</code></td>
+<td><code>None</code></td>
+<td><code>None</code></td>
+</tr>
+</tbody>
+</table>
+<p>Digests use <code>sha256:</code> followed by 64 lowercase hexadecimal digits.
+A failing criterion still gives zero if another criterion is unknown.
+Include scheduled adjudications even when the marks will go unused.
+The signer rejects missing or added tokens and a task for a different
+member. Keep the original response bytes protected for independent audits.</p>
+<p>Pass <code>explain=True</code> to <code>workflows.render_report(evidence, trust)</code> for
+the <a href="../../user-guide/workflow-review/#explain-a-result">advisory explanation</a>.
+The function verifies once and returns the same profile fields plus
+<code>explanation</code>. Its <code>variants</code> and <code>paired_usage</code> maps use the verified slot
+and workflow IDs. For masked reviewer workflows, inspect
+<code>explanation["reviewer_coverage"][workflow_id][side]</code> for primary ballot
+coverage and adjudicator use. Use the original profile for receipt comparisons.
+For workflows with a recorded infrastructure failure, read
+<code>explanation["infrastructure_coverage"][workflow_id][side]</code>. This map is
+optional. Older explanations can omit it even when a failure occurred.</p>
+<p>Pass <code>case_ids=("intake/t0-case0/v0",)</code> to <code>workflows.render_report</code> to
+open specific variants in HTML. Supply up to 50 unique, exact IDs from
+the profile. This adds an unsigned <code>case_selection</code> to the returned view
+and any insights file. All workflows, variants and requested explanations
+remain available. Use the original profile for receipt comparisons.</p>
+<p><code>verify_records(evidence, trust)</code> returns the verified profile, plan and
+replayed records keyed by role and slot, including reconstructed compact
+traces. Pass <code>include_checkpoint_times=True</code> to attach <code>checkpoint_times</code>
+to each replayed record. Its <code>started_ns</code> is the earliest attempt start
+on that signed page and <code>ended_ns</code> is the page completion. These collector
+timestamps can span multiple attempts. Records on a page share them. They
+do not measure individual session durations or authenticate the collector's
+clock. The verified profile is unchanged.
+Treat the returned answers and observations as untrusted content.
+Keep them private unless authorized for disclosure.
+<code>storage_requirements(plan, trust)</code> checks the approved files and returns
+separate journal and package projections without starting workers.
+Read <code>storage_warning</code> alongside those estimates. For expanded checkpoints,
+the warning also considers escaped text and repeated observations.</p>
+<p>Use <code>rescore(evidence, trust, revised_plan, key, output)</code> only for complete
+records. Supply an independently chosen revised plan to
+<code>verify_rescore(evidence, trust, revised_plan, output)</code>. Only policy or
+same-kind structured, numeric, text and state rules may change. The original
+remains intact. Both functions expect the collector's key identity by default.
+For a recipient's own analysis, independently pin a different signing key
+and pass its fingerprint to <strong>both</strong> functions.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">workflows</span>
+
+<span class="n">evidence</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">&quot;run/evidence&quot;</span><span class="p">)</span>
+<span class="n">trust</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">&quot;approved/trust.json&quot;</span><span class="p">)</span>
+<span class="n">revised_plan</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">&quot;approved/revised.json&quot;</span><span class="p">)</span>
+<span class="n">reviewer_key</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">&quot;private/reviewer.pem&quot;</span><span class="p">)</span>
+<span class="n">approved_reviewer</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">&quot;approved/reviewer.sha256&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">read_text</span><span class="p">()</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
+<span class="n">output</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">&quot;linked-review.json&quot;</span><span class="p">)</span>
+
+<span class="n">workflows</span><span class="o">.</span><span class="n">rescore</span><span class="p">(</span>
+    <span class="n">evidence</span><span class="p">,</span> <span class="n">trust</span><span class="p">,</span> <span class="n">revised_plan</span><span class="p">,</span> <span class="n">reviewer_key</span><span class="p">,</span> <span class="n">output</span><span class="p">,</span>
+    <span class="n">rescorer_fingerprint</span><span class="o">=</span><span class="n">approved_reviewer</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">linked</span> <span class="o">=</span> <span class="n">workflows</span><span class="o">.</span><span class="n">verify_rescore</span><span class="p">(</span>
+    <span class="n">evidence</span><span class="p">,</span> <span class="n">trust</span><span class="p">,</span> <span class="n">revised_plan</span><span class="p">,</span> <span class="n">output</span><span class="p">,</span>
+    <span class="n">rescorer_fingerprint</span><span class="o">=</span><span class="n">approved_reviewer</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+<p>The returned profile reflects the new rules. The associated collector,
+original review, revised inventory and signer remain separately identifiable.
+Changing the question, reference, runtime, judge or rubric needs new
+observations. A rescore never spends inference tokens.</p>
+<p><code>precision(units, family, alpha)</code>, <code>paired_summary(pairs)</code> and <code>estimate</code>
+are advisory. Supply <code>estimate</code> with low, central and high timing scenarios
+in order of total duration. Equal totals are allowed. Use finite,
+nonnegative numbers for seconds, the hourly rate and additional charges.
+The <a href="https://github.com/invarlock/invarlock/tree/main/examples/workflow_review">example</a>
+keeps judge time, retries, storage and transfer separate.</p>
+<h3 id="qualify-workflow-schedules">Qualify workflow schedules<a class="headerlink" href="#qualify-workflow-schedules" title="Permanent link">&para;</a></h3>
+<p><code>workflows.qualify_schedules(requirements, runs)</code> reads the recipient's
+<a href="../contracts/#workflow-schedule-qualification">requirements</a> and a
+mapping from each required run name to its signed review directory.
+The check runs on CPU without a worker, model or signing key.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">workflows</span>
+
+<span class="n">result</span> <span class="o">=</span> <span class="n">workflows</span><span class="o">.</span><span class="n">qualify_schedules</span><span class="p">(</span>
+    <span class="n">Path</span><span class="p">(</span><span class="s2">&quot;approved/requirements.json&quot;</span><span class="p">),</span>
+    <span class="p">{</span><span class="s2">&quot;serial&quot;</span><span class="p">:</span> <span class="n">Path</span><span class="p">(</span><span class="s2">&quot;serial/evidence&quot;</span><span class="p">),</span> <span class="s2">&quot;batch&quot;</span><span class="p">:</span> <span class="n">Path</span><span class="p">(</span><span class="s2">&quot;batch/evidence&quot;</span><span class="p">)},</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="p">[</span><span class="s2">&quot;verified&quot;</span><span class="p">],</span> <span class="n">result</span><span class="p">[</span><span class="s2">&quot;result&quot;</span><span class="p">],</span> <span class="n">result</span><span class="p">[</span><span class="s2">&quot;owner_decision&quot;</span><span class="p">])</span>
+</code></pre></div>
+
+<p>Check both <code>verified</code> and <code>result</code>. A verified comparison can report
+<code>qualified</code>, <code>changed</code> or <code>insufficient_evidence</code>. Keep the original
+workflow policy results separate. The owner decision stays unset.
+See the <a href="../cli/#qualify-workflow-schedules">CLI results</a> for the
+corresponding exit codes.</p>
+<h3 id="operator-supplied-simulators">Operator-supplied simulators<a class="headerlink" href="#operator-supplied-simulators" title="Permanent link">&para;</a></h3>
+<p>For a trusted offline implementation, use the separately approved identity
+and a local function. The function takes <code>slot, fixture, history, name,
+arguments</code>. Each history item contains <code>name</code>, <code>arguments</code> and <code>response</code>.
+Reconstruct state from the named fixture and preceding calls on every
+invocation, including after an interruption. Return exactly <code>ok</code> (Boolean),
+<code>observation</code> (JSON) and <code>state</code> (a SHA-256 commitment). A refused call must
+leave the state unchanged. Only deterministic local simulation is supported.
+The host authenticates the implementation and fixture before registration.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">workflows</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">collect_sides</span><span class="p">(</span><span class="n">plan</span><span class="p">,</span> <span class="n">trust</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">journal</span><span class="p">,</span> <span class="n">approved_identity</span><span class="p">,</span> <span class="n">local_handler</span><span class="p">):</span>
+    <span class="k">with</span> <span class="n">workflows</span><span class="o">.</span><span class="n">simulator</span><span class="p">(</span><span class="n">approved_identity</span><span class="p">,</span> <span class="n">local_handler</span><span class="p">):</span>
+        <span class="k">for</span> <span class="n">side</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;baseline&quot;</span><span class="p">,</span> <span class="s2">&quot;subject&quot;</span><span class="p">):</span>
+            <span class="n">result</span> <span class="o">=</span> <span class="n">workflows</span><span class="o">.</span><span class="n">collect</span><span class="p">(</span><span class="n">plan</span><span class="p">,</span> <span class="n">trust</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">journal</span><span class="p">,</span> <span class="n">side</span><span class="p">)</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">result</span><span class="p">[</span><span class="s2">&quot;complete&quot;</span><span class="p">]:</span>
+                <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Resume </span><span class="si">{</span><span class="n">side</span><span class="si">}</span><span class="s2"> before switching&quot;</span><span class="p">)</span>
+</code></pre></div>
+
+<p>Registering the same handler during verification additionally checks each
+observation. Without the handler, replay checks the collector's signed
+observations and state commitments. A commitment alone cannot prove that a
+private implementation applied the intended effect.</p>
+<h3 id="separate-checkers">Separate checkers<a class="headerlink" href="#separate-checkers" title="Permanent link">&para;</a></h3>
+<p>Use <code>workflows.assessment_requests(plan, trust, journal, include_inputs=True)</code>
+or the <a href="../../user-guide/workflow-review/#check-projects-and-protected-observations">private request export</a>.
+For each export take the plan digest, slot, side and case from the
+independently approved schedule. Check their binding before evaluating.
+The collector checks the result again against its authenticated sessions.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">workflows</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">checked_inputs</span><span class="p">(</span><span class="n">export</span><span class="p">,</span> <span class="n">plan_id</span><span class="p">,</span> <span class="n">slot</span><span class="p">,</span> <span class="n">side</span><span class="p">,</span> <span class="n">case</span><span class="p">):</span>
+    <span class="n">record</span> <span class="o">=</span> <span class="n">workflows</span><span class="o">.</span><span class="n">verify_assessment_input</span><span class="p">(</span><span class="n">export</span><span class="p">,</span> <span class="n">plan_id</span><span class="p">,</span> <span class="n">slot</span><span class="p">,</span> <span class="n">side</span><span class="p">,</span> <span class="n">case</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">record</span><span class="p">[</span><span class="s2">&quot;answer&quot;</span><span class="p">],</span> <span class="n">workflows</span><span class="o">.</span><span class="n">calls</span><span class="p">(</span><span class="n">record</span><span class="p">)</span>
+</code></pre></div>
+
+<p>Apply the pinned method to the exact answer, calls and approved private
+material. On a completed check, call
+<code>workflows.attest(export["request"], checker_key, outcome, details, resources)</code>.
+Use a separate private checker key. Only include approved, non-sensitive
+observations in <code>details</code>. Each signed object is limited to 8 KiB. An ordinary
+assessment accepts <code>passed</code>, <code>failed</code>, <code>manual</code>, <code>execute</code> or <code>infrastructure</code>.
+Referrals stay open until the required evidence exists. Establish the
+required review and execution rules before issuing final observations.</p>
+<h3 id="ordered-project-checks">Ordered project checks<a class="headerlink" href="#ordered-project-checks" title="Permanent link">&para;</a></h3>
+<p>For a protected <code>suite</code>, verify the assessment input first. Pass the exact
+answer string to <code>workflows.project_requests(suite, answer)</code> to inspect the
+jobs without executing code. Both launchers below follow the same order.</p>
+<table>
+<thead>
+<tr>
+<th>Submission</th>
+<th>Jobs in order</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Clean start, invalid submission or no applicable change</td>
+<td><code>before</code> on the starting tree</td>
+</tr>
+<tr>
+<td>Valid repair of a faulty start</td>
+<td><code>before</code>, then <code>after</code> on the edited tree</td>
+</tr>
+<tr>
+<td>Valid fault finding on a faulty start</td>
+<td><code>before</code>, then <code>reference</code>, <code>alternate</code> and <code>probe</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>before</code> and <code>after</code> use the full input array in test order. The last three
+jobs for a finding each use <code>[submitted_probe]</code>, first on the two reference
+trees in order, then on the starting tree. Run them separately even when
+the probe appears in the full array.</p>
+<p>Each job contains <code>role</code>, <code>tree</code>, <code>driver</code>, <code>environment</code>, <code>count</code> and
+<code>inputs</code>. Use <code>digest</code> from <code>invarlock.engine</code> for JSON commitments. It
+hashes compact UTF-8 JSON with sorted object keys and a final newline.
+The result is <code>sha256:</code> followed by the lowercase hex digest. The tree
+commitment is the digest of the map from each path to the digest of its
+file value.
+<code>inputs</code> and the suite's <code>expected</code> commit to their respective ordered
+arrays. A text driver's digest covers the JSON string with its exact line
+endings.</p>
+<h4 id="use-the-built-in-worker">Use the built-in worker<a class="headerlink" href="#use-the-built-in-worker" title="Permanent link">&para;</a></h4>
+<p>Supply a separately approved local Docker image ID (<code>sha256:</code> and 64
+lowercase hex digits) as both <code>image</code> and <code>suite["environment"]</code>. The private
+<a href="https://github.com/invarlock/invarlock/tree/main/examples/workflow_review/projects">project asset</a>
+contains <code>files</code>, <code>tests</code> (ordered <code>input</code> and <code>expected</code> pairs) and
+<code>references</code> (file maps). Choose one driver layout when preparing the suite.</p>
+<ul>
+<li>Include the non-editable <code>main.py</code>, <code>main.ts</code> or <code>main.go</code> in every tree.
+  Set <code>suite["driver"]</code> to its entry in <code>suite["starting"]</code>.</li>
+<li>Alternatively, add <code>driver</code> to the asset as text with no NUL characters
+  and at least one character other than whitespace. Set
+  <code>suite["driver"] = digest(asset["driver"])</code>. Omit the main file from every
+  tree and its commitments. The launcher adds that file only to each worker
+  request. Reserve the name even under case-insensitive comparison.</li>
+</ul>
+<p>Go also requires a non-editable <code>go.mod</code>. Each job uses a fresh
+network-disabled container. It receives the effective files and inputs.
+Keep expected outputs and signing keys on the host. The 4,096-file limit
+includes the driver. The starting and reference payloads including all
+inputs must each fit in 14 MiB. The worker accepts up to 16 MiB per request
+and returns up to 4 MiB.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">workflows</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">check_project</span><span class="p">(</span>
+    <span class="n">export</span><span class="p">,</span> <span class="n">plan_id</span><span class="p">,</span> <span class="n">slot</span><span class="p">,</span> <span class="n">side</span><span class="p">,</span> <span class="n">case</span><span class="p">,</span> <span class="n">asset_path</span><span class="p">,</span> <span class="n">approved_image</span><span class="p">,</span> <span class="n">checker_key</span><span class="p">,</span> <span class="n">resources</span>
+<span class="p">):</span>
+    <span class="n">record</span> <span class="o">=</span> <span class="n">workflows</span><span class="o">.</span><span class="n">verify_assessment_input</span><span class="p">(</span><span class="n">export</span><span class="p">,</span> <span class="n">plan_id</span><span class="p">,</span> <span class="n">slot</span><span class="p">,</span> <span class="n">side</span><span class="p">,</span> <span class="n">case</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">record</span><span class="p">[</span><span class="s2">&quot;answer&quot;</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;No submission available for project checks&quot;</span><span class="p">)</span>
+    <span class="n">runs</span> <span class="o">=</span> <span class="n">workflows</span><span class="o">.</span><span class="n">run_project_checks</span><span class="p">(</span>
+        <span class="k">case</span><span class="p">[</span><span class="s2">&quot;grade&quot;</span><span class="p">][</span><span class="s2">&quot;suite&quot;</span><span class="p">],</span> <span class="n">record</span><span class="p">[</span><span class="s2">&quot;answer&quot;</span><span class="p">],</span> <span class="n">asset_path</span><span class="p">,</span> <span class="n">image</span><span class="o">=</span><span class="n">approved_image</span>
+    <span class="p">)</span>
+    <span class="n">workflows</span><span class="o">.</span><span class="n">attest</span><span class="p">(</span>
+        <span class="n">export</span><span class="p">[</span><span class="s2">&quot;request&quot;</span><span class="p">],</span> <span class="n">checker_key</span><span class="p">,</span> <span class="s2">&quot;checked&quot;</span><span class="p">,</span> <span class="p">{</span><span class="s2">&quot;runs&quot;</span><span class="p">:</span> <span class="n">runs</span><span class="p">},</span> <span class="n">resources</span>
+    <span class="p">)</span>
+</code></pre></div>
+
+<h4 id="use-an-operator-supplied-harness">Use an operator-supplied harness<a class="headerlink" href="#use-an-operator-supplied-harness" title="Permanent link">&para;</a></h4>
+<p>Use <code>workflows.run_external_project_checks</code> when your approved harness
+controls the file layout and execution. Pass the driver text separately
+and set <code>suite["driver"] = digest(driver)</code>. The asset has only <code>files</code>,
+<code>tests</code> and <code>references</code>. Pin the exact environment object below with
+<code>suite["environment"] = digest(environment)</code> before collection. Supply
+independently approved SHA-256 identities for the image, dependency
+inventory and runner. Bind the fixed invocation, file layout and resource
+limits to the runner identity.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">digest</span><span class="p">,</span> <span class="n">workflows</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">check_external</span><span class="p">(</span><span class="n">suite</span><span class="p">,</span> <span class="n">answer</span><span class="p">,</span> <span class="n">asset_path</span><span class="p">,</span> <span class="n">driver</span><span class="p">,</span> <span class="n">image</span><span class="p">,</span> <span class="n">dependencies</span><span class="p">,</span> <span class="n">runner</span><span class="p">,</span> <span class="n">execute</span><span class="p">):</span>
+    <span class="n">environment</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s2">&quot;version&quot;</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+        <span class="s2">&quot;language&quot;</span><span class="p">:</span> <span class="n">suite</span><span class="p">[</span><span class="s2">&quot;language&quot;</span><span class="p">],</span>
+        <span class="s2">&quot;image&quot;</span><span class="p">:</span> <span class="n">image</span><span class="p">,</span>
+        <span class="s2">&quot;dependencies&quot;</span><span class="p">:</span> <span class="n">dependencies</span><span class="p">,</span>
+        <span class="s2">&quot;runner&quot;</span><span class="p">:</span> <span class="n">runner</span><span class="p">,</span>
+        <span class="s2">&quot;driver&quot;</span><span class="p">:</span> <span class="n">digest</span><span class="p">(</span><span class="n">driver</span><span class="p">),</span>
+    <span class="p">}</span>
+    <span class="k">return</span> <span class="n">workflows</span><span class="o">.</span><span class="n">run_external_project_checks</span><span class="p">(</span>
+        <span class="n">suite</span><span class="p">,</span> <span class="n">answer</span><span class="p">,</span> <span class="n">asset_path</span><span class="p">,</span> <span class="n">environment</span><span class="o">=</span><span class="n">environment</span><span class="p">,</span> <span class="n">driver</span><span class="o">=</span><span class="n">driver</span><span class="p">,</span> <span class="n">execute</span><span class="o">=</span><span class="n">execute</span>
+    <span class="p">)</span>
+</code></pre></div>
+
+<p>The trusted local callback <code>execute(job, payload)</code> receives the job and
+canonical JSON bytes containing exactly <code>environment</code>, <code>driver</code>, <code>files</code>
+and <code>inputs</code>. The API calls it in the operator process. Never load it from
+an evidence package. The callback must verify the actual runtime and
+dependencies, protect the driver and test material, isolate each run
+from the network, host files and keys, bound time and resources, limit
+output before reading it and clean up.</p>
+<p>Return exactly <code>{"request": digest(job), "status": "observed", "outputs": values}</code>
+with one JSON value per input in order. For <code>interrupted</code>, <code>invalid</code> or
+<code>infrastructure</code>, return <code>None</code> for <code>outputs</code>. Each external payload and
+encoded output array has a 32 MiB limit. Both launchers limit the asset
+to 32 MiB. The 14 MiB starting and reference checks cover files and inputs.
+For the external harness, the separate driver and environment enter only
+the 32 MiB payload check.</p>
+<h4 id="replay-and-inspect-individual-examples">Replay and inspect individual examples<a class="headerlink" href="#replay-and-inspect-individual-examples" title="Permanent link">&para;</a></h4>
+<p>Both launchers return the ordered jobs with <code>status</code> and <code>outputs</code> added.
+For an observation, <code>outputs</code> now holds the digest of the entire ordered
+array. Otherwise it is null. An observed starting result that contradicts
+the suite's <code>faulty</code> flag raises an error. Attest the runs as <code>checked</code> or
+retain an unresolved referral.</p>
+<p>Offline replay checks the job bindings and compares commitments without
+executing the project. A vector digest alone cannot prove isolation,
+locate a failure among several tests or recover an individual output.
+Mechanical success still requires the declared independent review.</p>
+<p>Keep the raw arrays with the authorized operator. To choose examples
+privately from already aligned results, use <code>workflows.select_probes</code>.</p>
+<div class="codehilite"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">invarlock.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">workflows</span>
+
+<span class="n">controls</span> <span class="o">=</span> <span class="n">workflows</span><span class="o">.</span><span class="n">select_probes</span><span class="p">(</span>
+    <span class="n">inputs</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">],</span>
+    <span class="n">expected</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span>
+    <span class="n">observed</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">],</span>
+    <span class="n">references</span><span class="o">=</span><span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]],</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">controls</span><span class="p">[</span><span class="s2">&quot;agreeing&quot;</span><span class="p">],</span> <span class="n">controls</span><span class="p">[</span><span class="s2">&quot;distinguishing&quot;</span><span class="p">])</span>  <span class="c1"># [0, 1] [2]</span>
+</code></pre></div>
+
+<p>Supply nonempty, equal-length JSON lists with distinct inputs. Omit
+<code>references</code> or supply a nonempty list of vectors, each reproducing every
+expected result. Set <code>allow_null=True</code> only when a top-level null entry
+is known data. Never fill a missing observation. Canonical comparisons
+distinguish <code>true</code>, <code>1</code> and <code>1.0</code>. The result includes <code>count</code>, vector
+digests under <code>inputs</code>, <code>expected</code> and <code>observed</code>, reference digests or null
+under <code>references</code>, and zero-based indices in input order. An empty index
+list means no example of
+that kind was found. The caller establishes alignment and reference
+independence. Selection cannot establish how a separate probe will run.</p>
 
 
 

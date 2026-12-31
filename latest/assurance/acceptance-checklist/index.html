@@ -705,6 +705,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../user-guide/workflow-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../user-guide/evidence-and-verification/" class="md-nav__link">
         
   
@@ -2271,8 +2299,8 @@ exception separately. An exception cannot turn a failed check into a pass.</p>
       fingerprint independently of the submission. Check current authorization
       and revocation status for both signing roles.</li>
 <li>[ ] Obtain the normalized-request digest when either provider is
-      <code>llama_cpp</code>. For other providers this pin is optional. Supplying it
-      selects native receipt v2. Otherwise the receipt is v1.</li>
+      <code>llama_cpp</code> or <code>vllm_offline</code>. For other providers this pin is optional.
+      Supplying it selects native receipt v2. Otherwise the receipt is v1.</li>
 <li>[ ] For a scorer extension, authorize its implementation, ID, version,
       descriptor and configuration independently for evaluation and replay.</li>
 <li>[ ] Run <a href="../assurance-case/#who-creates-verifies-and-reports-evidence"><code>invarlock verify</code></a> using

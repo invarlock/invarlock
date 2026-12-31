@@ -705,6 +705,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../user-guide/workflow-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../user-guide/evidence-and-verification/" class="md-nav__link">
         
   
@@ -1404,6 +1432,45 @@
       
     </span>
   </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#workflow-plan-commands" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Workflow plan commands
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Workflow plan commands">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#hosted-workflow-collection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Hosted workflow collection
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#qualify-workflow-schedules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Qualify workflow schedules
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -2336,6 +2403,45 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#workflow-plan-commands" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Workflow plan commands
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Workflow plan commands">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#hosted-workflow-collection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Hosted workflow collection
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#qualify-workflow-schedules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Qualify workflow schedules
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2515,7 +2621,7 @@ publishes the evidence directory. Import requests do not launch workers.</p>
 <td><code>REQUEST</code></td>
 <td>Except setup actions</td>
 <td>None</td>
-<td>Existing readable YAML governed by native v1, captured v2 or frozen-answer judge v3; its parent is the request root</td>
+<td>Native v1, captured v2 or frozen-answer judge v3 YAML, or a <a href="#workflow-plan-commands">workflow plan</a> in JSON with <code>--workflow-trust</code>. The parent directory is the request root.</td>
 </tr>
 <tr>
 <td><code>--signing-key PATH</code></td>
@@ -2641,7 +2747,7 @@ publishes the evidence directory. Import requests do not launch workers.</p>
 <td><code>--preflight</code></td>
 <td>No</td>
 <td>None</td>
-<td>Perform the selected workflow's execution-free validation; native requests emit <code>invarlock/evaluation-preflight-v2</code></td>
+<td>Validate inputs before publication. Native run/import requests emit <code>invarlock/evaluation-preflight-v2</code>. Workflow plans may start CPU workers.</td>
 </tr>
 <tr>
 <td><code>--json</code></td>
@@ -2936,9 +3042,10 @@ signed receipt.</p>
 runtime anchors and installed scorer authorization. Keep the two anchor
 families separate. With either path the recipient can set
 <code>--max-bootstrap-draws</code> as a local work limit. It grants no trust.</p>
-<p>For native evidence, <code>request_digest</code> is optional for existing non-GGUF evidence
-and required when either request side selects <code>llama_cpp</code>. Record it from the execution-free
-<code>evaluate --preflight --json</code> result after reviewing the normalized request.</p>
+<p>For native deterministic evidence, supply <code>request_digest</code> when either side
+uses <code>llama_cpp</code> or <code>vllm_offline</code>. Other native providers allow omission.
+Record it from the execution-free <code>evaluate --preflight --json</code> result
+after reviewing the normalized request.</p>
 <p>For systems that already keep each anchor separately, the equivalent explicit
 form remains available:</p>
 <div class="codehilite"><pre><span></span><code>invarlock verify EVIDENCE \
@@ -3030,7 +3137,7 @@ required. Judge and evidence-set inputs use their separate policies.</p>
 </tr>
 <tr>
 <td><code>--expected-request-digest DIGEST</code></td>
-<td>For <code>llama_cpp</code>; optional otherwise</td>
+<td>For <code>llama_cpp</code> or <code>vllm_offline</code> on either side</td>
 <td><code>INVARLOCK_EXPECTED_REQUEST_DIGEST</code></td>
 <td>Approved normalized-request digest, including provider backend and execution settings</td>
 </tr>
@@ -3069,14 +3176,14 @@ required. Judge and evidence-set inputs use their separate policies.</p>
 <p>Use either <code>--trust-profile</code> or all explicit trust-anchor options, never both.
 <code>--receipt</code> has no environment alternative. The destination must be outside
 the evidence directory and must not already exist.</p>
-<p>Verification checks the closed manifest, evidence signature, checksums and
-inventory; caller-approved artifact and schedule identities; all input and
-evidence references; the normalized request and schedule; runtime manifests
-and provider sidecars; for GGUF, the caller-approved request digest and its
-artifact/backend/execution bindings; record ordering and input digests; derived paired
-scores; the canonical comparison report; and the policy verdict. A policy
-verdict includes any configured record-count, interval-width, and exact-match
-side-accuracy qualification.
+<p>Verification checks the closed manifest, evidence signature, checksums,
+inventory, approved artifact and schedule identities, all input and evidence
+references, normalized request, schedule, runtime manifests and provider
+sidecars. For <code>llama_cpp</code> and <code>vllm_offline</code>, it also checks the approved
+request digest and its artifact, backend and execution bindings. It checks
+record order, input digests, derived paired scores, the canonical comparison
+report and the policy verdict. The verdict includes any configured
+record-count, interval-width and exact-match side-accuracy qualification.
 A verdict of <code>fail</code> is a valid, integrity-checked result but is not command
 success.</p>
 <p>An installed scorer is executable code. The flag does not authorize an
@@ -3273,12 +3380,16 @@ report with detailed evidence bindings. Selecting cases with <code>--case-id</co
 also keeps the detailed presentation. The concise terminal view does not
 shorten exported Markdown, HTML or JUnit files. A successful render says
 nothing about recipient acceptance or release approval.
-Its <code>--json</code> mode emits a rendering result object on success or an application
-error object with <code>ok: false</code> and <code>errors</code> on failure. Native evaluate and verify
+For native, captured, judge and evidence-set reports, <code>--json</code> emits a rendering
+result object on success or an application error object with <code>ok: false</code>
+and <code>errors</code> on failure. See <a href="#workflow-plan-commands">workflow plan commands</a>
+for the verified profile and output errors. Native evaluate and verify
 JSON contracts are unchanged; captured evaluation and verification use v2 result
 formats. CLI syntax, option and path-validation failures
 that occur before the command handler still use usage diagnostics on stderr and
-exit <code>2</code>; <code>--json</code> does not convert those parser errors into result objects.</p>
+exit <code>2</code>; <code>--json</code> does not convert those parser errors into result objects.
+The <a href="#qualify-workflow-schedules">schedule qualification mode</a> handles
+its own argument errors as verification failures.</p>
 <p>Runtime resources and explicit trust anchors are grouped separately in command
 help. Grouping changes presentation only; flag defaults and environment-variable
 resolution remain unchanged.</p>
@@ -3298,11 +3409,11 @@ must be new.</p>
 <tbody>
 <tr>
 <td><code>0</code></td>
-<td>The requested operation succeeded. For <code>verify</code>, the evidence met the supplied acceptance requirements.</td>
+<td>The requested operation succeeded. Workflow verification can succeed even when the policy rejects the change.</td>
 </tr>
 <tr>
 <td><code>1</code></td>
-<td>Operational write failure where the command reports one explicitly, such as an HTML output error</td>
+<td>A verified schedule comparison found a change or insufficient evidence, or an operation reported a write failure</td>
 </tr>
 <tr>
 <td><code>2</code></td>
@@ -3310,7 +3421,7 @@ must be new.</p>
 </tr>
 <tr>
 <td><code>4</code></td>
-<td>Native format error, captured structural or contract error, judge or evidence-set verification failure (including mismatched shared inputs for a set)</td>
+<td>Native format error, captured structural or contract error, or a judge, evidence-set or workflow verification failure (including mismatched shared inputs for a set)</td>
 </tr>
 <tr>
 <td><code>6</code></td>
@@ -3329,8 +3440,11 @@ must be new.</p>
 <p>Do not build automation that accepts a particular nonzero value. The
 lower-level <code>EvidencePackStatus</code> enum has finer internal categories, while the
 public transaction may normalize a precondition failure to <code>2</code>. Automation
-should require status <code>0</code>, the expected output, and <code>ok: true</code> where JSON is
-available.</p>
+should require status <code>0</code> and the expected output. Require <code>ok: true</code>
+when the format has that field. To gate a workflow review on policy,
+require both <code>verified: true</code> and <code>policy_result: pass</code>. The owner records
+the release decision separately. The profile leaves <code>owner_decision</code> null.
+For schedule qualification require <code>verified: true</code> and <code>result: qualified</code>.</p>
 <h2 id="automation-pattern">Automation pattern<a class="headerlink" href="#automation-pattern" title="Permanent link">&para;</a></h2>
 <p>This example assumes the request writes <code>artifacts/evidence</code>. Stop if
 evaluation fails so a previous run cannot supply the verification input.
@@ -3393,6 +3507,186 @@ See <a href="../evidence-sets/">combined evidence sets</a> for commands, policie
   behavior.</li>
 <li><a href="../reports/">Reports and receipts</a> defines JSON results and formatted reports.</li>
 </ul>
+<h2 id="workflow-plan-commands">Workflow plan commands<a class="headerlink" href="#workflow-plan-commands" title="Permanent link">&para;</a></h2>
+<p>New example plans use v2. On <code>verify</code> or <code>report</code>, a pending critical
+grade identifies a subject observation that still needs resolution.
+The CLI preserves the policy of a verified older plan. Check the
+<a href="../compatibility/#workflow-review-compatibility">version differences</a>
+before relying on a historical pass.</p>
+<p>For <a href="../../user-guide/workflow-review/">workflow reviews</a>, select
+<code>evaluate PLAN --workflow-trust TRUST</code>. Add <code>--preflight</code> to inspect
+capacity or <code>--signing-key KEY</code> to collect. For local deployments the
+default runs preflight, collects both deployments, runs the planned checks
+and judge stage, then publishes. Plans with a <a href="#hosted-workflow-collection">hosted deployment</a>
+require separate stages. Run <code>assess</code> or <code>mask</code> separately for external inputs.
+Use <code>--workflow-stage storage --json</code> with just the plan and
+<code>--workflow-trust</code> to project package and journal sizes offline. It
+checks the approved inputs without starting workers, opening a journal
+or requesting a signing key. Check <code>storage_warning</code> in the result.
+For expanded checkpoints a warning can flag escaped text or repeated tool
+observations even when the original numeric projections fit. Check both
+individual pages and total storage before starting collection.</p>
+<p>For masked panels, both storage and preflight can return <code>masked_tasks</code>.
+Check its <code>warning</code> and <code>largest_file_bytes</code> separately. Use
+<code>--workflow-stage mask</code> after collection to create the private assignments.
+Return complete signed ballots before running <code>--workflow-stage judge</code>.
+See <a href="../../user-guide/workflow-review/#assign-reviewers">assign reviewers</a>.
+Use <code>report --explain</code> to inspect individual marks and the whole-answer
+decision in the context of the verified evidence.</p>
+<p>Run <code>--preflight</code> with materialized artifacts before inference. Local
+models use CPU workers to check artifacts and count rendered deployment
+inputs. The deployment checks run serially by default. Add
+<code>--parallel-preflight</code> to run them concurrently.
+In <code>--preflight --json</code>, compare each deployment's requested <code>concurrency</code>
+with the <a href="../contracts/#workflow-plan-and-review">response frame ceiling</a>
+in <code>effective_concurrency</code>. A continuous stage that ran the scheduler
+reports its observed peak in <code>scheduler.peak_requests</code>.
+Above 64 requested slots, also check the
+<a href="../api-guide/#workflow-review-api">token and queue limits</a>
+in <code>max_opening_concurrency</code> before allocating a GPU.</p>
+<p>For separately operated checks, use <code>--workflow-stage assess --output DIR</code>
+after both deployments. It reads the authenticated journal and writes one
+private request per assessment to a fresh directory without a signing
+key. Supply signed observations in <code>assessments/</code> under <code>--resources</code>
+before running the checks stage. See the <a href="../api-guide/#separate-checkers">assessment API</a>.
+A multi-volume review uses the same commands on the root directory.</p>
+<p>Collection stages are <code>baseline</code>, <code>subject</code>, <code>mask</code>, <code>checks</code>, <code>judge</code>
+and <code>publish</code>. <code>--resources</code>, <code>--journal</code> and <code>--output</code> select worker
+inputs, persistent storage and the final directory. <code>--max-batches</code>
+limits new batches in a deployment, checks or judge stage. With
+<code>continuous-v1</code> this limit counts new session or trial slots.
+Resume with the same inputs. For a single continuous
+deployment or judge stage, <code>--workflow-control FILE</code> reads a host-owned
+<a href="../../user-guide/workflow-review/#control-continuous-collection">drain and cancellation file</a>.
+Check <code>complete</code> before switching stages.</p>
+<p>Only <code>--workflow-stage checks</code> accepts <code>--check-workers N</code> (1–16, default 1).
+It bounds simultaneous software checks in one admitted batch. Individual
+isolated test runs and the recorded order stay the same.</p>
+<p>Use <code>verify DIRECTORY --trust-profile TRUST</code> or
+<code>report DIRECTORY --trust-profile TRUST --html FILE --insights FILE</code>.
+For workflow evidence, <code>verify</code> also accepts either or both output options
+and renders from its single verification. Choose distinct new output files
+outside the evidence directory.</p>
+<p>Use <code>report DIRECTORY --trust-profile TRUST --explain</code> to see
+<a href="../../user-guide/workflow-review/#explain-a-result">per-variant findings and paired usage</a>.
+The option adds an advisory <code>explanation</code> to <code>--json</code> and <code>--insights</code> and
+includes the details in HTML and terminal views. It does not change
+verification, exit status, the signed profile or the policy decision.</p>
+<p>To focus a workflow report, repeat <code>--case-id WORKFLOW/SCENARIO/VARIANT</code>
+for up to 50 distinct IDs from the verified review. The terminal keeps
+all workflow summaries and critical warnings. HTML opens the selected
+rows. HTML and JSON retain <strong>all</strong> variants. Selection provides no
+redaction. Unknown or duplicate IDs fail before report files are written.</p>
+<p>For an independent signed receipt provide <code>--receipt</code>, <code>--verifier-identity</code>
+and <code>--verifier-signing-key</code> together to <code>verify</code>. All three commands accept
+<code>--json</code>. When verification and all requested writes succeed, <code>verify</code> and
+<code>report</code> exit zero and return the profile even for <code>regression</code> or
+<code>insufficient_evidence</code>. Verification failures, invalid case selections
+and rejected destination checks exit 4 with <code>verified: false</code> and <code>error</code>.
+An invalid workflow evaluation exits 2.
+<code>evaluate --fail-on-policy</code> exits 7 after publication for a non-pass.</p>
+<p>If a requested file fails during output after verification, the command
+stops at that file and exits 1. The JSON summary has <code>ok: false</code>,
+<code>verified: true</code>, the original <code>policy_result</code>, <code>owner_decision: null</code>,
+<code>synthetic</code> and <code>error</code>. The <code>requested_outputs</code> and <code>written_outputs</code>
+arrays list only the outputs you requested, in order (<code>receipt</code>, <code>html</code>,
+<code>insights</code>). Only confirmed writes appear in <code>written_outputs</code>.
+<code>failed_output</code> names the unconfirmed file. A failed final filesystem
+check can leave a file at that destination. Inspect it before retrying.</p>
+<p>In the profile, <code>completed</code> counts returned answers and <code>missing</code> counts
+unavailable grades. A session that ends at a length, token, turn or call
+limit without a final answer earns zero on an unrated workflow.
+An infrastructure failure before an answer leaves the grade unavailable.</p>
+<h3 id="hosted-workflow-collection">Hosted workflow collection<a class="headerlink" href="#hosted-workflow-collection" title="Permanent link">&para;</a></h3>
+<p>For <code>hosted_chat</code>, start with
+<code>invarlock evaluate PLAN --workflow-trust TRUST --preflight --json</code>.
+This makes no service calls and needs no permit or service credentials.
+Under <code>deployments</code>, each hosted side reports <code>max_calls</code> and estimates
+input tokens from request bytes plus overhead, including any
+<a href="../../user-guide/workflow-review/#use-native-functions-on-openrouter">native function declarations</a>.
+Preflight cannot confirm
+the service's token count or availability.</p>
+<p><strong>Collection sends the visible conversation to the service and can incur
+charges.</strong> Only after approval, supply <code>--workflow-trust TRUST</code>, a host
+signing key, exactly one <code>--workflow-stage baseline</code> or
+<code>--workflow-stage subject</code> and one <code>--workflow-service FILE</code> to <code>evaluate</code>.
+The <a href="../../user-guide/workflow-review/#authorize-one-hosted-side">service permit</a>
+is a JSON file of at most 4,096 bytes with exactly these fields.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>format</code></td>
+<td><code>invarlock/workflow-service-permit-v1</code></td>
+</tr>
+<tr>
+<td><code>plan</code></td>
+<td>Approved plan digest from the independent trust file</td>
+</tr>
+<tr>
+<td><code>side</code></td>
+<td>The selected hosted deployment, <code>baseline</code> or <code>subject</code></td>
+</tr>
+<tr>
+<td><code>max_calls</code></td>
+<td>Integer covering at least the full preflight maximum for this side, even on resume or with <code>--max-batches</code></td>
+</tr>
+</tbody>
+</table>
+<p>The plan allows one request per fixed variant and up to <code>limits.calls + 1</code>
+per tool variant, including a final reply. A larger permit cannot increase
+that limit. Enforce spending limits separately. Collection also requires
+<a href="../environment/#hosted-workflow-collection">network access and the service credential</a>.
+Omit the permit for all other stages. Offline <code>verify</code> and <code>report</code> check
+the signed observations without contacting the service. A verifier
+receipt records that check and cannot authorize another collection.</p>
+<h3 id="qualify-workflow-schedules">Qualify workflow schedules<a class="headerlink" href="#qualify-workflow-schedules" title="Permanent link">&para;</a></h3>
+<p>Use a <a href="../contracts/#workflow-schedule-qualification">recipient requirements file</a>
+as the positional argument and supply each named review exactly once.</p>
+<div class="codehilite"><pre><span></span><code>invarlock<span class="w"> </span>verify<span class="w"> </span>approved/requirements.json<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--workflow-run<span class="w"> </span><span class="nv">serial</span><span class="o">=</span>serial/evidence<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--workflow-run<span class="w"> </span><span class="nv">batch</span><span class="o">=</span>batch/evidence<span class="w"> </span>--json
+</code></pre></div>
+
+<p>Supply 2 to 32 runs, each with <code>--workflow-run NAME=DIRECTORY</code>. Names
+start with a letter and allow up to 64 ASCII letters, digits, underscores
+or hyphens in total. Each directory must contain the published review.
+The requirements supply separate trust inputs for each name. This
+read-only mode accepts <code>--json</code> and excludes policy, trust profile,
+rendering and receipt options.</p>
+<table>
+<thead>
+<tr>
+<th>Exit</th>
+<th><code>verified</code></th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td><code>true</code></td>
+<td><code>qualified</code> for the supplied requirements</td>
+</tr>
+<tr>
+<td>1</td>
+<td><code>true</code></td>
+<td><code>changed</code> or <code>insufficient_evidence</code>. Inspect <code>result</code> to distinguish them.</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>false</code></td>
+<td>Invalid schedule options, requirements, run mapping or evidence. Reject the comparison.</td>
+</tr>
+</tbody>
+</table>
+<p>Qualification leaves <code>owner_decision</code> unset. Inspect the individual
+workflow outcomes even when every schedule matches.</p>
 
 
 

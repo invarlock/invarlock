@@ -708,6 +708,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../workflow-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../evidence-and-verification/" class="md-nav__link">
         
   
@@ -2244,8 +2272,8 @@ submitted evidence directory.</p>
 </tr>
 <tr>
 <td><code>expected-request-digest</code></td>
-<td>For GGUF</td>
-<td>Approved normalized-request digest when either side uses <code>llama_cpp</code></td>
+<td>For <code>llama_cpp</code> or <code>vllm_offline</code> on either side</td>
+<td>Approved normalized-request digest</td>
 </tr>
 <tr>
 <td><code>verifier-signing-key</code></td>
@@ -2381,8 +2409,9 @@ their hashes against the intended release artifacts. Protect
 <code>INVARLOCK_POLICY_SHA256</code> separately from the submitted inputs. In this
 workflow it is the <code>sha256:</code> digest of the approved policy file bytes.</p>
 <p>Set <code>INVARLOCK_REQUEST_DIGEST</code> to the approved normalized-request digest
-when either side uses <code>llama_cpp</code>. For other providers, omit the input if
-you do not maintain that anchor. Passing it selects a native v2 receipt.</p>
+when either side uses <code>llama_cpp</code> or <code>vllm_offline</code>. For other providers,
+omit the input if you do not maintain that anchor. Passing it selects a
+native v2 receipt.</p>
 <h2 id="protect-deployment-approval">Protect deployment approval<span id="protected-deployment-approval"></span><a class="headerlink" href="#protect-deployment-approval" title="Permanent link">&para;</a></h2>
 <p>The <a href="https://github.com/invarlock/invarlock/blob/main/examples/ci/standalone-consumer/.github/workflows/deployment-approval.yml">deployment example</a>
 uses two protected environments. The verification job runs under
@@ -2390,8 +2419,8 @@ uses two protected environments. The verification job runs under
 under <code>production</code> only after the first job succeeds.</p>
 <p><strong>The checked-in deployment helper covers native v1 receipts.</strong> It does
 not supply <code>expected_request_digest</code>. To use a native v2 receipt, including
-for GGUF, extend the production input contract and pass the independently
-approved request digest to the receipt reader.</p>
+for <code>llama_cpp</code> or <code>vllm_offline</code>, extend the production input contract
+and pass the independently approved request digest to the receipt reader.</p>
 <ol>
 <li>Supply approval JSON from protected production configuration. Keep
    those values independent of the downloaded pack, receipt and job outputs.</li>
@@ -2454,8 +2483,7 @@ before deploying. An uploaded artifact alone cannot establish acceptance.</p>
 <h2 id="protect-trust-inputs-and-secrets">Protect trust inputs and secrets<span id="trust-and-secret-handling"></span><a class="headerlink" href="#protect-trust-inputs-and-secrets" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Never derive <code>expected-signer</code> from <code>manifest.signature.json</code> in the pack.</li>
-<li>For GGUF evidence, never derive <code>expected-request-digest</code> from the submitted
-  normalized request.</li>
+<li>Never derive <code>expected-request-digest</code> from the submitted normalized request.</li>
 <li>Never copy either expected runtime digest from the submitted runtime
   manifests.</li>
 <li>Do not upload or cache the verifier private key.</li>

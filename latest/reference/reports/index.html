@@ -705,6 +705,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../user-guide/workflow-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../user-guide/evidence-and-verification/" class="md-nav__link">
         
   
@@ -2673,6 +2701,13 @@ to decide whether the recipient can accept the evidence.</p>
 </tr>
 </tbody>
 </table>
+<p>For a <a href="../../user-guide/workflow-review/#hand-off-the-review">workflow review</a>,
+<code>report</code> requires the recipient's <code>--trust-profile</code> and verifies the signed
+review before rendering. Its JSON output is an <code>invarlock/workflow-profile-v1</code>
+or <code>invarlock/workflow-profile-v2</code>. Read each workflow's coverage, policy
+result and critical cases separately. A verified profile can show a
+regression while the owner's decision is still pending. Use <code>verify</code> to
+issue a signed verifier receipt.</p>
 <p>The native runtime sections below cover exact match, normalized NLL and
 deterministic extensions. Judge evidence has its own analysis contract,
 including when native models produced the answers.</p>
@@ -3373,7 +3408,7 @@ a process boundary.</p>
 <tr>
 <td><code>invarlock/evidence-verification-receipt-v2</code></td>
 <td>Native deterministic</td>
-<td>Required, including for <code>llama_cpp</code> evidence</td>
+<td>Required, including for <code>llama_cpp</code> or <code>vllm_offline</code> on either side</td>
 </tr>
 <tr>
 <td><code>invarlock/evidence-verification-receipt-v3</code></td>

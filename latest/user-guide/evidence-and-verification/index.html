@@ -13,7 +13,7 @@
         <link rel="canonical" href="https://invarlock.github.io/invarlock/latest/user-guide/evidence-and-verification/">
       
       
-        <link rel="prev" href="../schedule-and-policy/">
+        <link rel="prev" href="../workflow-review/">
       
       
         <link rel="next" href="../verification-failure-lab/">
@@ -688,6 +688,34 @@
     
   
     Set the schedule and policy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../workflow-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
   
 
     
@@ -2454,9 +2482,9 @@ trusted key registry or authenticated handoff, never from the submitted bundle.<
 <h2 id="prepare-independent-verification-inputs">Prepare independent verification inputs<span id="independent-verification-inputs"></span><a class="headerlink" href="#prepare-independent-verification-inputs" title="Permanent link">&para;</a></h2>
 <p>Use the <a href="#obtain-each-anchor-independently">independent sources below</a>
 for the policy, both artifact identities, both runtime digests, the schedule
-and the evidence signer. For <code>llama_cpp</code> on either side, include the
-normalized-request digest with <code>--expected-request-digest</code>. A request pin is
-optional for other providers.</p>
+and the evidence signer. If either side uses <code>llama_cpp</code> or <code>vllm_offline</code>,
+include the normalized-request digest with <code>--expected-request-digest</code>.
+A request pin is optional for other providers.</p>
 <p>Use a stable verifier identity, a separate Ed25519 signing key and a
 new receipt path outside the evidence directory.</p>
 <p>Run this example from <code>examples/</code> after signing the bundled import. The
@@ -2514,7 +2542,7 @@ override a profile, and the signed receipt records its canonical digest.</p>
 <td>Runtime manifest inside the pack</td>
 </tr>
 <tr>
-<td>Normalized-request digest (required for GGUF)</td>
+<td>Normalized-request digest (required for <code>llama_cpp</code> or <code>vllm_offline</code>)</td>
 <td>Independently reviewed normalized request or approved preflight record</td>
 <td>Request digest copied from the submitted pack</td>
 </tr>
@@ -2647,8 +2675,8 @@ artifact and schedule digests, runtime digests, evidence-signer fingerprint,
 verifier identity, and verifier fingerprint. It does not discover authorization
 from the receipt itself. Its <code>ok</code> authenticates the statement, including an
 authentic rejection; separately require <code>statement.verdict.ok</code> for acceptance.</p>
-<p>Supply <code>expected_request_digest</code> when validating a v2 native receipt, including
-GGUF evidence. When receipt issuance used a trust profile, also supply its
+<p>Supply <code>expected_request_digest</code> for every v2 native receipt. Omit it
+for v1. When receipt issuance used a trust profile, also supply its
 independently obtained <code>expected_trust_profile_digest</code>. Omitting that argument
 expects a receipt with no recorded profile digest, as produced with explicit
 trust options; it does not disable the profile check.</p>

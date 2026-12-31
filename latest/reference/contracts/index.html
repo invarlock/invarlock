@@ -705,6 +705,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../user-guide/workflow-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../user-guide/evidence-and-verification/" class="md-nav__link">
         
   
@@ -1482,6 +1510,56 @@
       
     </span>
   </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#workflow-plan-and-review" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Workflow plan and review
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Workflow plan and review">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#hosted-workflow-deployments" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Hosted workflow deployments
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#token-evidence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Token evidence
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#workflow-schedule-qualification" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Workflow schedule qualification
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -2380,6 +2458,56 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#workflow-plan-and-review" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Workflow plan and review
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Workflow plan and review">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#hosted-workflow-deployments" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Hosted workflow deployments
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#token-evidence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Token evidence
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#workflow-schedule-qualification" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Workflow schedule qualification
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2439,6 +2567,16 @@ cannot substitute a different schema.</p>
 <td><code>evaluation_request_v3.schema.json</code></td>
 <td><code>invarlock/evaluation-request-v3</code></td>
 <td>Bounded judge import or collection request over frozen runs</td>
+</tr>
+<tr>
+<td><code>workflow_plan.schema.json</code></td>
+<td><code>invarlock/workflow-plan-v1</code> or <code>invarlock/workflow-plan-v2</code></td>
+<td><a href="#workflow-plan-and-review">Ordered cases, deployments, grading and policy</a></td>
+</tr>
+<tr>
+<td><code>workflow_qualification.schema.json</code></td>
+<td><code>invarlock/workflow-qualification-v1</code></td>
+<td>Recipient requirements for <a href="#workflow-schedule-qualification">comparing recorded schedules</a></td>
 </tr>
 <tr>
 <td><code>evaluation_setup_result.schema.json</code></td>
@@ -2679,8 +2817,8 @@ the authenticated objects, in addition to validating their schemas.</p>
 </tr>
 <tr>
 <td>Complete transaction request</td>
-<td>Optional independent <code>request_digest</code> in the trust-input profile, or <code>--expected-request-digest</code>; required for the llama.cpp path</td>
-<td>Receipt v2 records this expectation; receipt v1 does not acquire it retroactively</td>
+<td>Supply <code>request_digest</code> in the trust profile or <code>--expected-request-digest</code> on the CLI. Required for <code>llama_cpp</code> or <code>vllm_offline</code> on either side</td>
+<td>Receipt v2 records this expectation. Receipt v1 does not acquire it retroactively</td>
 </tr>
 <tr>
 <td>Package-to-model mapping</td>
@@ -2804,9 +2942,9 @@ policy path, baseline and subject artifact
 digests, schedule digest, both runtime digests, evidence-signer fingerprint,
 verifier identity, verifier signing-key path, and installed-scorer
 authorization. Include <code>anchors.request_digest</code> if either side uses
-<code>llama_cpp</code>. It is optional for other native providers. Captured deterministic
-evidence uses <code>invarlock/trust-inputs-v2</code> and always requires the request
-digest and both run digests.</p>
+<code>llama_cpp</code> or <code>vllm_offline</code>. It is optional for other native providers.
+Captured deterministic evidence uses <code>invarlock/trust-inputs-v2</code> and always
+requires the request digest and both run digests.</p>
 <p>Policy and key paths are safe relative paths resolved from the profile's
 directory. Absolute paths, traversal, symlinks, duplicate JSON members,
 unknown fields, and missing files are rejected. Formatting does not affect the
@@ -2919,8 +3057,8 @@ to retain complete text outputs; normalized NLL requires its own likelihood
 facts. A scorer extension uses that authenticated collection so that expected and
 observed text are authenticated for verifier replay. The built-in
 <code>hf_transformers</code> provider declares exact-match and normalized-NLL collection. The
-built-in <code>llama_cpp</code>, <code>tensorrt_llm</code>, and <code>hf_vision_text</code> providers currently
-declare exact match for their tasks.</p>
+built-in <code>llama_cpp</code>, <code>tensorrt_llm</code>, <code>hf_vision_text</code> and <code>vllm_offline</code>
+providers declare only <code>exact_match</code> for their tasks.</p>
 <h3 id="deterministic-scorer-extension">Deterministic scorer extension<a class="headerlink" href="#deterministic-scorer-extension" title="Permanent link">&para;</a></h3>
 <p><code>comparison.scorer_extension</code> is a closed
 <code>invarlock/scorer-extension-binding-v1</code> object. It binds scorer ABI <code>1</code>, a
@@ -3304,7 +3442,7 @@ separate JSON Schema file:</p>
 </tr>
 <tr>
 <td><code>invarlock/evidence-verification-receipt-v2</code></td>
-<td>The v1 statement plus an independently supplied normalized-request digest; emitted when that anchor is present and required for GGUF evidence</td>
+<td>The v1 statement plus an independently supplied normalized-request digest. Required for <code>llama_cpp</code> or <code>vllm_offline</code> on either side</td>
 </tr>
 <tr>
 <td><code>invarlock/evidence-verification-receipt-signature-v1</code></td>
@@ -3376,9 +3514,10 @@ also match ABI <code>1</code> exactly.</p>
 <code>invarlock/comparison-report-v3</code>. See <a href="../compatibility/">supported formats</a>
 for how to regenerate a comparison from recorded observations.</p>
 <p>For native pack v1, an independent request digest selects receipt v2. Without
-that digest, receipt v1 remains valid where the runtime permits it. GGUF
-requires the digest because the normalized request authorizes the llama.cpp
-binary, source, version, execution settings and GGUF identity.</p>
+that digest, receipt v1 remains valid where the runtime permits it. The
+digest is mandatory when either side uses <code>llama_cpp</code> or <code>vllm_offline</code>. It binds
+the llama.cpp binary, source, version, execution settings and GGUF identity
+or the <a href="../runtime-providers/#offline-vllm-text">offline vLLM profile</a>.</p>
 <p>Captured pack v2 uses receipt v3 with complete run and request anchors.
 <a href="../judge-measurements/">Judge evidence</a> has its own receipt format.</p>
 <p>All maintained providers are released inside the same <code>invarlock</code> package. The
@@ -3406,6 +3545,464 @@ snapshot. The recipient still decides whether to accept the evidence now.</p>
 <li><a href="../release-verification/">Release verification</a> separates package versioning
   from evidence-format and provider-ABI compatibility.</li>
 </ul>
+<h2 id="workflow-plan-and-review">Workflow plan and review<a class="headerlink" href="#workflow-plan-and-review" title="Permanent link">&para;</a></h2>
+<p>The packaged <code>workflow_plan.schema.json</code> accepts <code>invarlock/workflow-plan-v1</code>
+and <code>invarlock/workflow-plan-v2</code>. The ordered workflow, scenario and variant
+IDs define the slots. The plan pins both deployment configurations,
+grading, grouping, limits and policy. The independently supplied
+<code>invarlock/workflow-trust-v1</code> object has exactly <code>format</code>, <code>plan</code>,
+<code>inventory</code> and <code>signer</code>. The inventory
+digest covers the ordered list of slot IDs, grouping units and case digests.
+Use JSON integer literals for counts and limits. For new simulated function
+checks pin <code>checks_artifact</code> to the digest of the canonical <code>checks.json</code>
+object. An isolated <code>runner</code> uses an immutable repository digest or a complete
+local Docker image ID. The same rule applies to a workflow worker's
+<code>settings.image</code>. Signed replay requires neither fixture nor image.</p>
+<p>The generated example uses v2. Its plan digest selects the interpretation
+before the first admission and again during replay. A masked reviewer or
+adjudicator cannot use the collector's signing key. Distinct keys alone
+cannot prove independent people. In an active tool session, an object with
+a top-level <code>call</code> field is a tool turn. V2 rejects a structured target or
+exact terminal state answer that requires that object. A nested <code>call</code>
+field or a case without enabled tools remains valid.</p>
+<p>For a model rating, v2 requires a JSON object with a single <code>rating</code>
+member. A numeric token must be in [0, 1], at most 128 characters, with
+an absolute written exponent at most 384. The reader checks shape and
+duplicate keys before converting the original number to a fraction.
+Quoted numbers, out-of-range values, malformed responses and abstentions
+leave that trial ungraded. Scalar ballots retain the numeric values signed
+by the reviewer. V1 replays its original decoded-number method.</p>
+<p>For a masked panel, the optional <code>rating.method</code> of <code>all-required-v1</code>
+selects a separate mark per criterion. This requires a v2 plan,
+<code>checkpoint_encoding: replies-v1</code>, higher scores preferred, mean
+aggregation and explicit reviewer keys. Set <code>criteria</code> on every variant
+of that workflow and only there. The ordered list holds 1–16 objects.
+Each has a unique <code>id</code> matching <code>[a-z][a-z0-9_]{1,39}</code>, a
+<code>requirement</code> of up to 2,048 characters and <code>evidence</code> of up to
+4,096 characters. Both text fields must contain more than whitespace.
+The inventory binds the list and its order.</p>
+<p>Without a <code>machine_panel</code>, a reviewer assigned any such item receives
+<code>invarlock/masked-tasks-v2</code>
+and signs an <code>invarlock/workflow-ballot-v2</code>. The ballot binds the entire
+task digest. For these items the signed decision is an array of <code>pass</code>,
+<code>fail</code> or <code>abstain</code> marks in the authenticated criterion order. The
+<a href="../api-guide/#workflow-review-api">ballot API</a> takes an ID map and checks
+complete membership before encoding the array. Other items in the same
+assignment retain scalar or null decisions. Assignments with only scalar
+items retain the v1 task and ballot formats.</p>
+<p>Any failure gives that reviewer a zero. If there is no failure, an
+abstention leaves the mark unresolved. All passes give one. The existing
+whole-answer adjudication rule applies after this conversion. The signed
+profile retains <code>criterion_review</code> by ID on each rated side, with ordered
+<code>primary</code> marks, <code>disagreement</code> on those marks and the <code>adjudicator</code>
+mark when available. Two reviewers can agree on zero for different
+reasons. An absent answer has no primary marks. Required mechanical
+checks, critical cases and coverage rules still apply.</p>
+<p>The optional <code>machine_panel</code> selects a separate automatic review protocol.
+It requires a v2 plan with <code>checkpoint_encoding: replies-v1</code>, a null
+<code>judge</code> and explicit reviewer assignments on every rated workflow.
+Its format is <code>invarlock/machine-panel-v1</code>. Each of its 1–3,300 <code>members</code>
+has a <code>signer</code> fingerprint, a <code>model</code> identifier and SHA-256 digests for
+<code>revision</code>, <code>runtime</code>, <code>settings</code> and <code>template</code>. Include each scheduled
+primary and adjudicator key exactly once. Keep these keys separate from
+the collector, external assessors and independent receipt signer.</p>
+<p><code>invarlock/masked-machine-tasks-v1</code> binds the reviewer, the exact
+<code>machine</code> member and the masked items. A signed
+<code>invarlock/machine-ballot-v1</code> binds the assignment and member digests
+and exactly one trial per token. Every trial has <code>status</code>, <code>response</code>
+and <code>decision</code>. The response is the digest of the retained reply except
+on infrastructure failure. See the <a href="../api-guide/#workflow-review-api">status table</a>.
+Machine adjudication can resolve a disagreement only if every primary
+returned a grade. A missing primary or a required manual check stays
+unresolved. The verifier checks the signed statements against the plan
+and the original assignments. It cannot establish who produced the
+answers, reproduce an external rating from a digest or prove calibration.</p>
+<p>For a <code>numeric</code> rule, omitting <code>arithmetic</code> preserves comparison on decoded
+JSON numbers. The optional <code>decimal-v1</code> branch instead requires <code>values</code>
+and <code>tolerance</code> as decimal strings. This binds the original digits into
+the approved plan and inventory. See the <a href="../../user-guide/workflow-review/#check-decimal-boundaries">number limits and rounding
+example</a>.
+In addition to schema validation, run plan validation for exponent,
+magnitude and tolerance constraints.</p>
+<p>An explained report includes an unsigned <code>invarlock/workflow-explanation-v1</code>
+object. Its <code>review</code> identifies the verified review. Each slot in
+<code>variants</code> has separate <code>baseline</code> and <code>subject</code> findings, plus trial
+states when rated. Each workflow in <code>paired_usage</code> names the preferred
+endpoint, matched and missing counts, included IDs and side-specific
+usage. Empty selections retain null usage. If display precision cannot
+identify the endpoint subset, <code>ambiguous_endpoint</code> leaves membership and
+usage null. These fields are excluded from the signed profile and receipt.
+For workflows with masked reviewers, the optional <code>reviewer_coverage</code>
+map counts answered variants and missing answers separately on each side.
+Primary ballots exclude missing answers. Numeric conflicts count variants
+with unequal numeric primary ballots, even when another primary abstains.
+Consulted and unused adjudicator ballots have separate totals and numeric
+counts. <code>adjudicator_only_numeric</code> counts consulted numeric ballots when
+all primaries abstained. These are unsigned counts and add no identities.
+With <code>all-required-v1</code>, <code>zero_after_mechanical_pass</code> counts exact final
+zeros after a mechanical pass. The separate <code>zero_after_assessor_pass</code>
+counts exact final zeros after an external assessor reported <code>passed</code>.
+Both require <code>mechanical: 1</code> and exclude manual referrals. If an older
+explanation only has <code>zero_after_mechanical_pass</code>, it combines both counts.
+Run <code>report --explain</code> on the original evidence to separate them.
+<code>criterion_disagreements</code> counts variants with any difference between
+primary marks, including abstentions. Of those, the subset in
+<code>unanimous_zero_different_failures</code> has all primary ballots scoring
+zero with different sets of failed criteria.</p>
+<p>For v2 ratings, <code>rounded_unit_delta_sign</code> can identify a mean change
+that rounded to zero. It maps workflow IDs to <code>positive</code> or <code>negative</code>
+for subject minus baseline, only when every unit is graded and exact
+transitions show a change in just one direction. An omitted entry
+does not establish equality. The underlying signed counts and decision
+remain unchanged.</p>
+<p>Multiple issues may apply to a single answer. For example, an invalid
+tool call can precede a checker interruption. The signed profile keeps
+its primary status and the explanation can show both observations.</p>
+<p>Where either side records an infrastructure failure, the optional
+<code>infrastructure_coverage</code> map gives both sides for that workflow.
+<code>primary_variants</code> preserves the signed count. <code>affected_variants</code> counts
+the union of deployment, checker and rating failures. <code>multiple_stages</code>
+counts variants affected at more than one stage. <code>additional_variants</code>
+counts affected variants outside the primary count. A checker failure
+sets <code>checker_infrastructure</code> on that side of the variant, even when
+there is no final answer. <code>checker_not_primary</code> counts these failures
+when the primary status records another cause. Several failed checks
+can belong to one checker job, and several failed rating trials can
+affect one variant. No count changes the verified policy result.</p>
+<p>With tools enabled, the advisory issue <code>terminal_call_trailing_text</code>
+identifies a mechanically unsuccessful final answer that starts with
+a strict JSON object containing a top-level <code>call</code> field followed by
+non-whitespace text. The entire reply remains a final answer. This
+observation does not validate a tool name or its arguments, dispatch
+a call, increment the denial count or change a grade. Earlier calls
+retain their own outcomes.</p>
+<p>For a state rule, each explained side includes an advisory <code>actions</code> summary.
+<code>observed_goal_match</code> compares the last recorded state with the goal and
+<code>missing_required_writes</code> counts distinct required keys without a recorded
+write. <code>answer_match</code> is null when the session ended without an answer.
+<code>processed_calls</code> counts recorded tool effects, including <code>denied_calls</code>.
+A call blocked by the session limit before dispatch has no effect record.
+<code>state_changing_calls</code> counts calls whose before and after commitments differ.
+These counts describe the retained trace. A temporary change alone does
+not establish a violation. A matching observed state cannot complete an
+interrupted grade.</p>
+<p>For a function defect, <code>defect</code> separates the submitted claim from the
+declared fixture and the observed mismatches. An example can be absent,
+untested, unobserved, matching or different from the expected result.
+No observed inputs leaves the mismatch count null.</p>
+<p>For repairs, <code>function_repair</code> or <code>project_repair</code> records the submission
+kind and the retained checks before and after the proposed edit. The
+<code>transitions</code> counts describe only matched, observed tests in the same
+suite. Reused rows for unchanged functions produce zero new pairs. An
+incomplete function run may still have some paired observations.
+When the project retained only a whole-suite digest, <code>paired_checks</code>
+and <code>transitions</code> are null. Matching the digest establishes whole-suite
+agreement for that observation without revealing per-test changes.
+The behavior checker does not evaluate the truth of a stated reason.</p>
+<p>Only FP8 profiles can pin <code>settings.fp8_scale_dtype</code>. The default is
+<code>fp32</code>. A <code>bf16</code> declaration requires dynamic E4M3 block quantization
+with BF16 inverse scales. The model digest binds the declaration and
+the worker records the tensor type inventory digest.</p>
+<p>Omitting <code>settings.scheduler</code> keeps the batch layout. Selecting <code>continuous-v1</code>
+binds one slot per signed shard, a scheduler and cache scope in the receipt
+and a <code>request_id</code> in each reply. It hashes the role and slot scope, turn
+number, message history digest and rendered token digest. Replay recomputes
+the identifier from the retained history and reported digest. The worker
+remains responsible for tokenization and device observations. Changing the
+scheduler changes the plan identity and requires a fresh journal.</p>
+<p>The optional top-level <code>continuation_priority</code> accepts only <code>reserve-v1</code>.
+At least one of <code>baseline</code> and <code>subject</code> must use <code>continuous-v1</code>. The
+selection covers all continuous stages. A waiting continuation keeps its
+place ahead of returning peers. When tokens or frame space delay it, the
+host reserves its input tokens plus the configured output limit before
+considering later turns. The hold lasts one admission pass and counts
+neither as dispatched work nor as token usage. Opening requests make no
+such reservation. An omitted setting preserves the original refill order.</p>
+<p>The plan digest binds the choice in trust inputs, admissions and schedule
+comparisons. Replay checks the declared policy and retained observations.
+It cannot reconstruct unrecorded scheduling opportunities or independently
+attest the host executable from a worker receipt.</p>
+<p>A <code>batch_size</code> of 65 through 512 requires <code>provider: vllm_offline</code>,
+<code>settings.scheduler: continuous-v1</code> and <code>settings.strict: false</code>.
+For these plans the host checks for <code>tick_transport: base64-v1</code> alongside
+the receipt at startup, both in preflight and during collection.
+The worker sends each completed turn's UTF-8 text as
+canonical padded Base64 in its internal response. The collector decodes
+it before processing the turn. This transport leaves the signed reply
+and checkpoint formats unchanged.</p>
+<p>For continuous collection, let <code>b</code> be <code>limits.bytes</code>, the session output
+limit in bytes. The worker response frame allows 16 MiB, reserving
+65,536 bytes per frame and 2,048 bytes per reply for overhead. Preflight
+reports <code>effective_concurrency</code> as the smaller of <code>batch_size</code> and the
+following whole number of replies.</p>
+<table>
+<thead>
+<tr>
+<th>Requested slots</th>
+<th>Maximum replies per frame</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1–64, original JSON text</td>
+<td><code>(16777216 - 65536) // (6 * b + 2048)</code></td>
+</tr>
+<tr>
+<td>65–512, Base64 text</td>
+<td><code>(16777216 - 65536) // (4 * ceil(b / 3) + 2048)</code></td>
+</tr>
+</tbody>
+</table>
+<p>Here <code>//</code> rounds down. <a href="../../user-guide/workflow-review/#choose-a-request-limit">Actual concurrency</a>
+also depends on available work, context and active token reservations.</p>
+<p>Only continuous vLLM workflows accept <code>settings.engine_step_tokens</code>.
+Without <code>settings.chunked_prefill</code>, use a JSON integer from
+<code>max(context, batch_size)</code> through <code>batch_tokens</code>, inclusive. Omitting
+both settings keeps <code>batch_tokens</code> as the limit for active reservations
+and each engine step.</p>
+<p>Workflow plans v1 and v2 accept <code>settings.chunked_prefill</code> only as the
+JSON boolean <code>true</code>. It requires <code>scheduler: continuous-v1</code>, <code>strict: false</code>,
+<code>cache: false</code> and an explicit integer satisfying
+<code>batch_size &lt;= engine_step_tokens &lt; context</code>. The existing
+<code>output &lt; context &lt;= batch_tokens</code> limit still applies. The plan binds
+both settings. Preflight and generation receipts must match the request.
+Earlier plans and receipts keep their original interpretation. Use a
+worker and verifier that support the option and qualify a new plan when
+changing either setting.</p>
+<p>The optional <code>settings.deep_gemm_warmup</code> accepts only <code>"skip"</code> for
+vLLM workflows with <code>scheduler</code> set to <code>continuous-v1</code>, <code>precision</code> set
+to <code>fp8</code> and <code>strict</code> set to <code>false</code>. The plan binds the request.
+Preflight and runtime provider receipts must confirm the same value
+in <code>deep_gemm_warmup</code>. Plans that omit the field retain their original
+receipt format, including strict FP8 plans.</p>
+<p>The optional <code>settings.batch_invariant</code> field accepts only the JSON
+boolean <code>true</code>. It requires <code>settings.scheduler</code> set to <code>continuous-v1</code>
+with both <code>cache</code> and <code>strict</code> set to <code>false</code>. The model digest binds
+the request. Preflight and collection require <code>batch_invariant: true</code>
+in the provider receipt. Omit the field in both the plan and receipt
+for ordinary execution. Replay rejects missing, unexpected or mismatched
+declarations. See <a href="../runtime-providers/#offline-vllm-text">offline vLLM text</a>
+for the limits of this check.</p>
+<p>Text grades optionally set an inclusive <code>min_words</code> alongside <code>max_words</code>.
+Both count whitespace-separated fields. <code>required</code> and <code>forbidden</code> match
+literal, case-sensitive substrings. The optional <code>negated_only</code> array
+contains distinct lowercase English words. Each occurrence must satisfy
+the <a href="../../user-guide/workflow-review/#review-answers-and-observed-behavior">direct negation rule</a>.
+An explicitly selected range or negation rule adds per-answer <code>text_checks</code>
+to the profile. Earlier profiles keep their original representation.</p>
+<p>The optional plan field <code>checkpoint_encoding: replies-v1</code> selects
+<code>invarlock/workflow-replies-v1</code> for deployment and rating pages. The
+default remains <code>invarlock/workflow-checkpoint-v1</code>. A compact session
+stores its slot, ordered replies and digest of the complete session record.
+The collector stores UTF-8 text once. If JSON escaping exceeds the size
+of padded base64, the reply carries canonical <code>text_b64</code> in place of
+<code>text</code>. After authentication, the verifier replays every turn and checks
+the complete trace digest and canonical representation. Missing answers,
+reviewer decisions and isolated software observations retain their
+existing fields. The approved plan binds the encoding and all limits.</p>
+<p>Compact plans also admit per-variant function declarations with a
+bounded transition table or a pinned operator simulator. Compact
+operator records include aligned <code>witnesses</code> for dispatched calls.
+The observation, state commitment and binding to the exact call and
+prior history are checked against the replayed trace. No simulator
+code is distributed through the contract.</p>
+<p>A <code>project</code> grade binds file identities, the editable set, protected
+test and reference identities, and an isolated runner. For defect
+identification only, <code>probe_domain: indexed-inputs-v1</code> declares that
+the test input digests enumerate every permitted probe. The plan and
+approved inventory bind that declaration. Collection and replay match
+the canonical JSON digest of the submitted input without type coercion.
+An unlisted input gives <code>invalid_submission</code> once starting behavior is
+observed. Only the starting checks run. If those checks fail to return
+an observation, the result stays unresolved. Omit the field to allow
+fresh probes. A protected vector commitment cannot establish membership.</p>
+<p>An <code>assessment</code> grade pins a separate assessor, method and material. Its signed
+<code>invarlock/workflow-assessment-v1</code> observation binds the complete request
+including plan, slot, side, exact answer and session. The signed body
+contains <code>binding</code>, <code>outcome</code>, <code>details</code>, <code>format</code> and the signer
+fingerprint. An optional protected <code>suite</code> requires the ordered run
+commitments for a mechanical result. The assessor is responsible for
+observing that execution. Referral details are informational.</p>
+<p>The optional <code>packaging</code> field selects
+<code>invarlock/workflow-volumes-v1</code>. Its signed root index commits to one
+plan, inventory, ordered list of volumes and profile digest. Each volume
+binds its directory name, total bytes and ordered page inventory.
+Replay reconstructs the layout from canonical page order and byte counts.
+There are at most 256 volumes and at most 2 GiB in aggregate. The original
+plan and index retain their own limits. See
+<a href="../../user-guide/workflow-review/#keep-one-decision-across-volumes">volume sizing</a>.</p>
+<p>A <a href="../../user-guide/workflow-review/">workflow review</a> supports disjoint
+inventories and different methods in one directory. Its <code>workflow.json</code>
+contains a signed <code>invarlock/workflow-review-v1</code> index binding the plan,
+inventory, ordered shard names, byte counts, digests and recomputed profile.
+The recipient needs every referenced shard and <code>plan.json</code>. Signed records
+bind role, page, planned jobs, attempts, observations and worker facts.
+Collection journals are provisional. An optional external
+<code>invarlock/workflow-receipt-v1</code> binds the verified result and verifier.</p>
+<p>The corresponding <code>invarlock/workflow-profile-v1</code> or
+<code>invarlock/workflow-profile-v2</code> reports separate measurements, counts,
+transitions, case links, intervals and decision roles. A null score means
+no grade is available. V2 adds <code>pending_critical</code> per workflow. Missing
+critical subject grades block a pass even on descriptive workflows.
+A known failure takes precedence. Missing baseline grades still leave
+the pair unresolved. On rated variants each side also has <code>score_exact</code>
+and ordered <code>rating_values_exact</code>. Each exact value is null, a decimal
+integer string or a reduced fraction string such as <code>"2/3"</code>. Use these
+values for comparisons. Rounded numbers may coincide at a policy boundary.</p>
+<p>For incomplete binary workflows and incomplete v2 rated workflows,
+<code>report --explain</code> adds an unsigned <code>missing_grade_bounds</code> map keyed by
+workflow ID. Each entry gives lower and upper subject-minus-baseline
+values as exact fraction strings for <code>variants</code>, <code>scenarios</code> and <code>units</code>.
+The calculation varies missing final grades independently from zero to
+one, except where a mechanical failure forces the worst grade. It keeps
+observed grades fixed and applies the declared aggregation at both levels.
+It does not resolve missing trials or disputes. V1 rated profiles lack
+exact final marks. The original signed <code>identification_bounds</code> remain
+outer bounds at each level.</p>
+<p>Only a report with requested case IDs adds the unsigned <code>case_selection</code>
+object. Its <code>purpose</code> is <code>navigation_only</code> and <code>case_ids</code> preserves request
+order. <code>selected</code> and <code>total</code> count variant pairs in the selection and full
+review. <code>selected_missing</code> and <code>missing</code> count pairs lacking a grade on
+either side in each group. The signed profile, receipt, denominators and
+policy always cover the original review.</p>
+<p>Verify the original package to authenticate a
+derived view. A linked <code>invarlock/workflow-rescore-v1</code> binds both plans
+and the original review. A separately pinned recipient may instead sign
+<code>invarlock/workflow-recipient-rescore-v1</code>, which also identifies the
+collector and revised inventory. The verifier recomputes the result
+against the original signed evidence and the independently supplied
+revised plan. The recipient cannot replace the original measurement or
+owner decision. None of these formats changes same-answer evidence
+sets, imports or acceptance attestations.</p>
+<h3 id="hosted-workflow-deployments">Hosted workflow deployments<a class="headerlink" href="#hosted-workflow-deployments" title="Permanent link">&para;</a></h3>
+<p>Only <code>baseline</code> and <code>subject</code> can select <code>provider: hosted_chat</code>. Either
+selection requires a v2 plan with <code>checkpoint_encoding: replies-v1</code>,
+<code>limits.attempts: 1</code> and <code>limits.unresolved: stop</code>. The separate
+<a href="../../user-guide/workflow-review/#authorize-one-hosted-side">operator permit</a>
+has exactly <code>format</code> (<code>invarlock/workflow-service-permit-v1</code>), <code>plan</code>
+(digest), <code>side</code> and <code>max_calls</code>. Recipient verification uses the independent
+workflow trust inputs and needs no permit or service access.</p>
+<p>For this provider, <code>model</code> and <code>revision</code> are owner labels. The <code>artifact</code>
+digest covers the canonical <code>settings</code> object with a final newline.
+The collector sends <code>request_model</code> and checks the returned model and
+provider against <code>response_model</code> and <code>response_provider</code>. A match
+cannot establish which weights ran.</p>
+<p>Replay rebuilds each request from visible history and checks <code>rendered</code>
+against the SHA-256 digest of the encoded body without a trailing newline.
+For a completion, <code>service.response</code> hashes the raw response bytes and
+<code>service.completion_id</code> hashes the canonical JSON string of the ID
+with a final newline. Replay rejects repeated completion IDs for the
+same service within a review. The raw
+body and ID are absent, so the recipient relies on the collector for
+<a href="../../user-guide/workflow-review/#read-hosted-observations">returned text, identity and usage</a>.</p>
+<p>The optional <a href="../../user-guide/workflow-review/#use-native-functions-on-openrouter"><code>openrouter-tools-v1</code> profile</a>
+requires <code>service: openrouter</code>, <code>reasoning: none</code> and a closed <code>routing</code>
+object. The service must use the declared model and provider. A returned
+non-default tier is rejected. The original <code>chat-completions-v1</code> profile
+retains its plain-message grammar and rejects <code>routing</code>.</p>
+<p>For a native <code>tool_calls</code> finish, <code>text</code> retains the original argument
+string. The additional <code>service.call</code> contains the unique per-session
+<code>id</code>, function <code>name</code>, visible assistant <code>content</code> (possibly null) and
+the optional integer <code>index</code> (zero only).</p>
+<p>Only <code>openrouter-tools-v1</code> accepts <code>settings.max_call_metadata_bytes</code>.
+The value must be an integer from 768 through 65,536 and cannot exceed
+<code>settings.max_response_bytes</code>. Omission keeps the 768-byte limit. For
+each call, collection and replay check the canonical UTF-8 encoding of
+<code>{"call": marker}</code>, where <code>marker</code> is the <code>service.call</code> object. Count
+the wrapper, visible preamble, JSON escaping and final newline (LF).
+The settings digest binds this local limit. The request omits it.</p>
+<p>Visible text and arguments both consume the session output allowance.
+Only a terminal text reply supplies the answer. Replay restores
+the assistant call and a <code>tool</code> message with the matching <code>tool_call_id</code>.
+The message contains only the JSON observation, or <code>{"error":"invalid_call"}</code>
+for a rejected call without an observation. As with text sessions, replay
+uses the declared table or the recorded operator witness. Tool identifiers
+are visible in the evidence. Assess them before sharing.</p>
+<h3 id="token-evidence">Token evidence<a class="headerlink" href="#token-evidence" title="Permanent link">&para;</a></h3>
+<p>For offline vLLM with <code>settings.scheduler</code> set to <code>continuous-v1</code>, the
+optional <code>settings.token_evidence</code> value <code>sha256-v1</code> requires a matching
+<code>token_evidence</code> value in the provider receipt. A signed reply with
+<code>finish</code> equal to <code>stop</code> or <code>length</code> carries a <code>tokens</code> object with
+exactly these fields.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Worker observation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sha256</code></td>
+<td>Digest of the ordered output token ID array, including a stop token if returned by the engine</td>
+</tr>
+<tr>
+<td><code>stop_id</code></td>
+<td>Last ID if it matches a declared stop ID, otherwise <code>null</code></td>
+</tr>
+<tr>
+<td><code>worker</code></td>
+<td>Digest of a fresh nonce for this engine instance</td>
+</tr>
+<tr>
+<td><code>ordinal</code></td>
+<td>Zero-based request admission number within this engine, counting each turn</td>
+</tr>
+<tr>
+<td><code>width</code></td>
+<td>Number of live requests after admitting this group, including this request</td>
+</tr>
+<tr>
+<td><code>cohort</code></td>
+<td>Digest of the sorted array of all live session scope IDs at that admission</td>
+</tr>
+</tbody>
+</table>
+<p>Digests use SHA-256 of canonical JSON with a final newline. A session
+scope hashes the ordered pair of role and slot ID. The width describes
+the worker's admissions. Individual GPU kernels may use other batch
+sizes. A timeout, cancellation, context limit or infrastructure failure
+without a completion carries no <code>tokens</code> object. The full token array
+is absent from the package. Verification authenticates the recorded
+observations and checks their consistency. It cannot independently
+recover the sequence or prove honest generation.</p>
+<p>For each recorded admission, replay reserves the full output allowance
+and at least one input token per live request. For a complete deployment
+trace it checks the first group and the latest known prompts of peers
+at each change of cohort against <code>batch_tokens</code>. A later turn replaces
+the earlier reservation for the same session. Repeated cohort digests
+can cover multiple steps. Incomplete records and ambiguous departures
+limit which simultaneous reservations can be reconstructed.</p>
+<h3 id="workflow-schedule-qualification">Workflow schedule qualification<a class="headerlink" href="#workflow-schedule-qualification" title="Permanent link">&para;</a></h3>
+<p>The recipient supplies <code>invarlock/workflow-qualification-v1</code> as a separate
+JSON file. Its packaged schema is <code>workflow_qualification.schema.json</code>.
+Use the recipient's own approved inputs for each run. Do not copy trust
+settings from the reviews under test.</p>
+<ul>
+<li><code>roles</code> selects <code>baseline</code>, <code>subject</code> or both. For each role, pin
+  <code>torch</code>, <code>cuda</code> and <code>memory</code> (total device bytes). Set the required
+  <code>minimum_sessions</code>, <code>minimum_multiturn</code> and <code>minimum_prompt_tokens</code>.
+  The last threshold applies to the largest rendered opening.</li>
+<li><code>runs</code> names each comparison input. Every entry has a unique <code>name</code>,
+  a <code>kind</code>, an <code>against</code> reference, an independently approved
+  <code>invarlock/workflow-trust-v1</code> object in <code>trust</code> and <code>limits</code> for every selected
+  role. Pin distinct run IDs and plan digests. The plan identifies the
+  model, device, backend, wheel, image and sampling settings.</li>
+<li>Each role's <code>limits</code> declares the configured <code>cap</code>, observed width
+  required by <code>minimum_peak</code>, session counts per engine instance in
+  <code>worker_sessions</code> and the required <code>minimum_cohort_changes</code> against
+  its comparison run. The latter counts matched turns with different
+  admission cohorts. Count sessions separately from turns. Match <code>cap</code>
+  to the plan's requested <code>batch_size</code>. A <code>minimum_peak</code> above the
+  deployment's <code>effective_concurrency</code> cannot be met.</li>
+</ul>
+<p>Start with <code>kind: reference</code> and <code>against: null</code> for the serial control.
+Include at least one <code>batch</code> run naming the reference in <code>against</code>.
+To test <code>repeat</code>, <code>reorder</code>
+or <code>restart</code>, name an earlier batched run and keep its cap fixed. Only
+<code>reorder</code> changes the order of the same case inventory. See the
+<a href="../../user-guide/workflow-review/#qualify-recorded-schedules">recipient procedure</a>
+for worked limits and interpretation.</p>
 
 
 

@@ -705,6 +705,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../user-guide/workflow-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../user-guide/evidence-and-verification/" class="md-nav__link">
         
   
@@ -2669,7 +2697,7 @@ multi-slice, continuous or judge comparisons.</p>
 <p>For native pack v1, verify the signed manifest and independently approved
 policy bytes, signer fingerprint, artifact identities, canonical schedule
 digest and runtime digests. Match the normalized-request digest if supplied.
-It is mandatory when either side uses <code>llama_cpp</code>.</p>
+It is mandatory when either side uses <code>llama_cpp</code> or <code>vllm_offline</code>.</p>
 <p>Check the task, provider collection metric, runtime and report bindings.
 Each provider must report the scheduled IDs in order, matching input digests
 and <code>status: ok</code> throughout. A failed <a href="../pairing-and-replay/">pairing check</a>

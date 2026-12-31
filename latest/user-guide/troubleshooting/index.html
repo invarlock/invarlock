@@ -708,6 +708,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../workflow-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../evidence-and-verification/" class="md-nav__link">
         
   
@@ -2714,8 +2742,9 @@ should not be synthesized.</p>
 </table>
 <p>Use machine-readable output for evaluation and verification. The example below
 assumes a native import request that writes <code>evidence/</code>. For a run, add
-your pinned runtime options. For GGUF, also supply <code>--expected-request-digest</code>
-to <code>verify</code>. Captured and judge evidence need their own
+your pinned runtime options. When either side uses <code>llama_cpp</code> or
+<code>vllm_offline</code>, also supply <code>--expected-request-digest</code> to <code>verify</code>.
+Captured and judge evidence need their own
 <a href="../evidence-and-verification/">trust contracts</a>.</p>
 <div class="codehilite"><pre><span></span><code>invarlock<span class="w"> </span>evaluate<span class="w"> </span>request.yaml<span class="w"> </span>--signing-key<span class="w"> </span>evidence-signer.pem<span class="w"> </span>--json
 invarlock<span class="w"> </span>verify<span class="w"> </span>evidence/<span class="w"> </span><span class="se">\</span>
@@ -2841,8 +2870,8 @@ authority. They may be equal when both sides intentionally used one runtime.</p>
 snapshot identity for import mode without Torch or Transformers. Run-mode
 execution requires the maintained HF runtime image; host-side model preparation
 uses the <a href="../runtime-providers/#hugging-face-transformers">source runtime setup</a>.
-GGUF, TensorRT-LLM, and Hugging Face vision-text providers are also built into
-the core distribution. Their execution backends must be prepared and qualified
+The core distribution also includes the GGUF, TensorRT-LLM, offline vLLM
+and Hugging Face vision-text providers. Prepare and qualify the backends
 in the required runtime images. A
 request naming an undiscoverable provider fails before evidence publication.</p>
 <p>Run the provider's conformance entry point in the same Python environment:</p>
@@ -2863,8 +2892,10 @@ contract and every content ID, media type, byte length, and digest against the
 caller-authorized content store.</p>
 <h3 id="the-runtime-rejects-the-environment">The runtime rejects the environment<span id="strict-runtime-refuses-the-environment"></span><a class="headerlink" href="#the-runtime-rejects-the-environment" title="Permanent link">&para;</a></h3>
 <p>Strict run mode expects a real container boundary, a digest-bearing image
-identity, offline execution, remote code disabled, third-party plugins
-disabled, and <code>batch_size=1</code>.</p>
+identity, offline execution, remote code disabled and third-party plugins
+disabled. Use <code>batch_size=1</code> unless an <a href="../../reference/runtime-providers/#offline-vllm-text">offline vLLM profile</a>
+explicitly permits batching. Its <code>strict</code> generation setting still requires
+one request at a time.</p>
 <p>Environment switches do not simulate those controls. In particular:</p>
 <ul>
 <li><code>INVARLOCK_CONTAINER_EXECUTION=true</code> does not replace kernel-visible
@@ -2925,8 +2956,9 @@ verdict and independently pin the verifier fingerprint.</p>
 <p>The native receipt reader checks the verifier signature, independently pinned
 verifier identity and fingerprint, pack manifest digest, policy bytes, both
 artifact and runtime anchors, canonical schedule, and evidence-signer anchor.
-A v2 native receipt also requires its independent request anchor; GGUF evidence
-requires this form. An optional expected trust-profile digest can constrain the
+A v2 native receipt also requires its independent request anchor. Use v2
+when either side uses <code>llama_cpp</code> or <code>vllm_offline</code>.
+An optional expected trust-profile digest can constrain the
 verifier configuration. Captured receipts instead require complete-run and
 request pins. Missing native artifact or schedule arguments raise <code>TypeError</code>;
 follow the <a href="../evidence-and-verification/#validate-a-receipt">complete receipt example</a>.</p>

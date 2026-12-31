@@ -705,6 +705,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../user-guide/workflow-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../user-guide/evidence-and-verification/" class="md-nav__link">
         
   
@@ -2480,9 +2508,9 @@ Use frozen-answer collection and separate <code>judge_import</code> publication 
 the key must remain outside model execution. See the <a href="../../reference/judge-measurements/#native-local-judge-collection">local judge boundary</a>.</p>
 <h2 id="separate-roles-and-keys">Separate roles and keys<a class="headerlink" href="#separate-roles-and-keys" title="Permanent link">&para;</a></h2>
 <p>Use different Ed25519 keys for evidence production and independent
-verification. The commands below illustrate both roles. Generate each
-key in its own protected environment with a restrictive umask and a new
-filename.</p>
+verification. The commands below need OpenSSL with Ed25519 support.
+Generate each key in its own protected environment with a restrictive
+umask and a new filename.</p>
 <div class="codehilite"><pre><span></span><code><span class="nb">umask</span><span class="w"> </span><span class="m">077</span>
 openssl<span class="w"> </span>genpkey<span class="w"> </span>-algorithm<span class="w"> </span>ED25519<span class="w"> </span>-out<span class="w"> </span>evidence-signer.pem
 openssl<span class="w"> </span>genpkey<span class="w"> </span>-algorithm<span class="w"> </span>ED25519<span class="w"> </span>-out<span class="w"> </span>evidence-verifier.pem
@@ -2635,7 +2663,7 @@ the submission.</p>
 <tbody>
 <tr>
 <td>Native pack v1</td>
-<td>Policy bytes, both artifact-identity digests, canonical schedule digest, both runtime digests and signer fingerprint. Include the normalized-request digest whenever either side uses <code>llama_cpp</code>.</td>
+<td>Policy bytes, both artifact-identity digests, canonical schedule digest, both runtime digests and signer fingerprint. Include the normalized-request digest whenever either side uses <code>llama_cpp</code> or <code>vllm_offline</code>.</td>
 </tr>
 <tr>
 <td>Captured pack v2</td>

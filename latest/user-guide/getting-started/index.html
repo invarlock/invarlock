@@ -926,6 +926,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../workflow-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../evidence-and-verification/" class="md-nav__link">
         
   
@@ -2592,7 +2620,8 @@ evidence signature.</p>
 <li>the expected canonical schedule digest;</li>
 <li>expected baseline and subject runtime-image digests;</li>
 <li>expected evidence-signer fingerprint;</li>
-<li>expected normalized-request digest when either side uses <code>llama_cpp</code>;</li>
+<li>expected normalized-request digest if either side uses <code>llama_cpp</code> or
+  <code>vllm_offline</code>, and</li>
 <li>its verifier identity and private key.</li>
 </ul>
 <div class="codehilite"><pre><span></span><code>invarlock<span class="w"> </span>verify<span class="w"> </span>release-check/evidence/release-001/<span class="w"> </span><span class="se">\</span>

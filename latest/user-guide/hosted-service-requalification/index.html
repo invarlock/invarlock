@@ -843,6 +843,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../workflow-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../evidence-and-verification/" class="md-nav__link">
         
   
@@ -2181,17 +2209,22 @@ trust inputs.</p>
 </blockquote>
 <p>Use a wheel and example files from the same source revision. For released
 packages, follow <a href="../getting-started/#matching-wheels-and-examples">matching wheels and examples</a>.</p>
-<p>Use this workflow when the evaluated subject is a hosted model or an application
-using one. Your harness makes fresh service calls and retains the results.
-InvarLock imports those results through <code>execution.mode: captured</code>. The core
-provides comparison, signed evidence, offline verification and reports. It does
-not supply a native hosted runtime, scheduling service or continuous monitoring
-guarantee.</p>
+<p>Use this guide when your harness captures a hosted model or an application
+using one. InvarLock imports the retained results through
+<code>execution.mode: captured</code>. This route lets you compare a fresh capture
+with a historical baseline without calling the old endpoint.</p>
+<p>To collect new chat responses directly under a workflow plan, follow
+<a href="../workflow-review/#plan-a-hosted-deployment-offline">Plan a hosted deployment offline</a>.
+The <code>hosted_chat</code> provider requires a separate <code>--workflow-service</code> permit
+for each hosted side. Collection sends data to the service and can incur
+charges. The resulting workflow review uses its own plan and trust inputs.
+Keep earlier captured packs and their receipts under the original contract.</p>
 <p>A passing comparison applies to the recorded cases, configuration, environment
 and observation window. It cannot establish that the service stayed unchanged
-between campaigns. A model label or revision tells you what the endpoint
-reported. The saved exchange cannot establish which weights the provider loaded,
-what instructions it applied internally or whether the model is safe.</p>
+between campaigns. Distinguish owner labels from model IDs or revisions
+reported by the endpoint. The saved exchange cannot establish which weights
+the provider loaded, what instructions it applied internally or whether
+the model is safe.</p>
 <h2 id="set-the-criteria-before-capture">Set the criteria before capture<span id="fix-the-decision-before-capture"></span><a class="headerlink" href="#set-the-criteria-before-capture" title="Permanent link">&para;</a></h2>
 <p>Decide whether to test the model endpoint, a deployment with a fixed system
 prompt or the whole application, including retrieval and tools. Record the
@@ -2320,8 +2353,8 @@ window. Preserve failed and superseded attempts according to the declared rules.
 clock. UTC timestamps describe observation windows and request ordering.
 Replay checks those bounds separately because the system clock can change
 during capture. These timings cannot establish execution time inside the service.</p>
-<p>A hosted canonical run uses <code>artifact_digest: null</code> and the explicit
-<code>service_identity</code> described in the <a href="../../reference/evaluation-records/#hosted-service-identity">record reference</a>.
+<p>For a hosted capture, the canonical run uses <code>artifact_digest: null</code> and
+the explicit <code>service_identity</code> described in the <a href="../../reference/evaluation-records/#hosted-service-identity">record reference</a>.
 It records the provider, service, deployment, requested model, observed model and
 exposed revision when available, configuration digest, harness identity and UTC
 observation window. Unavailable observed identities remain <code>null</code>. Do not hash a

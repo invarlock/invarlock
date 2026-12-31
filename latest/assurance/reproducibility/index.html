@@ -705,6 +705,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../user-guide/workflow-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Review several workflows offline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../user-guide/evidence-and-verification/" class="md-nav__link">
         
   
@@ -2429,8 +2457,8 @@ control.</p>
 <li>Approved policy bytes and the expected evidence-signer fingerprint.</li>
 <li>Baseline and subject artifact-identity digests.</li>
 <li>The canonical schedule digest and both runtime image digests.</li>
-<li>The normalized-request digest when either provider is <code>llama_cpp</code>, or
-  whenever the recipient additionally pins the request.</li>
+<li>The normalized-request digest when either side uses <code>llama_cpp</code> or
+  <code>vllm_offline</code>, or whenever the recipient additionally pins the request.</li>
 </ul>
 <p>The verifier matches those expectations against the signed bindings and
 uses its own identity and key for a separate receipt. Preserve the exact

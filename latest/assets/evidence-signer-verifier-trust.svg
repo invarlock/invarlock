@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="472" height="542" viewBox="0 0 472 542" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="472" height="566" viewBox="0 0 472 566" role="img" aria-labelledby="title desc">
   <title id="title">Who signs the evidence and who verifies it?</title>
-  <desc id="desc">For native pack v1 the evaluator signs the manifest. The verifier checks the same pack against independent expectations, replays the comparison and signs a separate receipt. Authenticating the receipt can confirm a rejection. The owner decides whether to deploy.</desc>
+  <desc id="desc">For native pack v1 the evaluator signs the manifest. The verifier checks the same pack against independent expectations, replays the comparison and signs a separate receipt. If either side uses llama.cpp or offline vLLM, the verifier must supply the independently approved normalized request digest. A valid receipt can record a rejection. The owner decides whether to deploy.</desc>
   <style>
     text { font: 18px Arial, Helvetica, sans-serif; fill: #142631; }
     .title { font: bold 25px Georgia, serif; fill: #fcf9f3; }
@@ -9,7 +9,7 @@
     .accent { font-weight: bold; fill: #086350; }
     .rule { stroke: #b8c8c4; stroke-width: 1; }
   </style>
-  <rect width="472" height="542" rx="12" fill="#fcf9f3"/>
+  <rect width="472" height="566" rx="12" fill="#fcf9f3"/>
   <path d="M0 58V12Q0 0 12 0H460Q472 0 472 12V58Z" fill="#203c48"/>
   <text x="22" y="38" class="title">Two signatures, different claims</text>
   <text x="22" y="95" class="accent">1   Evidence signer</text>
@@ -20,15 +20,16 @@
   <text x="65" y="192" class="key">Evidence sent to the verifier</text>
   <path d="M22 216H450" class="rule" stroke-dasharray="5 4"/>
   <text x="22" y="251" class="accent">2   Independent verifier</text>
-  <path d="M27 270V438H48" fill="none" stroke="#086350" stroke-width="2"/>
-  <path d="M43 431L53 438L43 445Z" fill="#086350"/>
+  <path d="M27 270V462H48" fill="none" stroke="#086350" stroke-width="2"/>
+  <path d="M43 455L53 462L43 469Z" fill="#086350"/>
   <text x="51" y="282" class="key">Obtain expectations independently</text>
   <text x="51" y="309">Check the policy, signer, artifacts, schedule</text>
-  <text x="51" y="333">and runtimes. Pin the request for GGUF.</text>
-  <text x="51" y="369" class="file">invarlock verify</text>
-  <text x="51" y="396">Replay the comparison. Leave the pack intact.</text>
-  <text x="65" y="444" class="key">Sign a separate receipt</text>
-  <path d="M0 465H472V530Q472 542 460 542H12Q0 542 0 530Z" fill="#e1f2ec"/>
-  <text x="22" y="495" class="key">A genuine receipt can record a rejection.</text>
-  <text x="22" y="521">Authenticate it, then read the verdict.</text>
+  <text x="51" y="333">and runtimes. For llama.cpp or offline vLLM,</text>
+  <text x="51" y="357">pin the normalized request digest.</text>
+  <text x="51" y="393" class="file">invarlock verify</text>
+  <text x="51" y="420">Replay the comparison. Leave the pack intact.</text>
+  <text x="65" y="468" class="key">Sign a separate receipt</text>
+  <path d="M0 489H472V554Q472 566 460 566H12Q0 566 0 554Z" fill="#e1f2ec"/>
+  <text x="22" y="519" class="key">A genuine receipt can record a rejection.</text>
+  <text x="22" y="545">Authenticate it, then read the verdict.</text>
 </svg>
