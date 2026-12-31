@@ -153,6 +153,20 @@ def test_bootstrap_defaults_match_the_comparison_budget() -> None:
         assert option.default == DEFAULT_MAX_BOOTSTRAP_DRAWS == 102_400_000
 
 
+@pytest.mark.parametrize("name", ["evaluate", "verify"])
+def test_workflow_parser_context(name: str, tmp_path: Path) -> None:
+    command = _command(name)
+    source = tmp_path / "request.json"
+    source.write_text("{}", encoding="utf-8")
+    args = [str(source), "--json"]
+    with pytest.raises(TypeError, match="parser context"):
+        command.parse_args(object(), args)
+    # The parser may come from Click or from Typer's bundled implementation.
+    with command.context_class(command) as ctx:
+        assert command.parse_args(ctx, args) == []
+        assert ctx.params["json_out"] is True
+
+
 def test_core_help_renders() -> None:
     for args in ((), ("evaluate",), ("verify",), ("report",)):
         result = RUNNER.invoke(app, [*args, "--help"])
