@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Update the Markdown linter's `minimatch` dependency to 11.0.25.
 - Pin PyArrow 26.0.1 in the CPU and CUDA evaluator image locks for
   [the upstream decoder fix](https://github.com/advisories/GHSA-9v8h-qqgm-4m35).
   Rebuild the LM Evaluation Harness and OpenAI Evals images to apply it.
