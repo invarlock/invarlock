@@ -713,7 +713,10 @@ def evaluate_judge_request(
     """Publish imported evidence through its separately scoped evidence writer."""
     try:
         values, missing = _read_inputs(request)
-        if missing or request.mode == "judge_collect":
+        # Only a complete import can defer validation to snapshot publication.
+        if request.mode == "judge_import" and not missing:
+            preflight = None
+        else:
             preflight = _preflight(request, values, missing)
             if not preflight["ready"]:
                 raise JudgeWorkflowError(
@@ -726,7 +729,7 @@ def evaluate_judge_request(
         from invarlock.judge_measurements.evidence import _publish_snapshot
 
         collection_status = None
-        if request.mode == "judge_import":
+        if preflight is None:
             # The strict JSON reader owns these inputs. Validate and replay them
             # once inside publication, before signing or writing any artifact.
             publication = _publish_snapshot(
