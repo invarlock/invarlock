@@ -129,6 +129,9 @@ Under **Service handover**, choose
 - **I need a comparison.** [Test two versions](docs/user-guide/change-scenarios.md)
   or [capture fresh hosted responses](docs/user-guide/hosted-service-requalification.md).
   Verifying old evidence does not measure the service again.
+- **I need to compare several workflows.** [Try a small offline review](docs/user-guide/workflow-review.md#try-a-small-review).
+  Check structured answers and tool actions in one signed handoff, with a
+  separate result for each workflow.
 - **I need a release decision.** [Prepare a handoff](docs/user-guide/client-handoff.md)
   or [verify one you received](docs/user-guide/evidence-and-verification.md)
   with your own trusted inputs.

@@ -67,6 +67,8 @@ or import saved ratings.
 from a hosted service. Live requests may incur charges.
 
 For a new checkpoint, prompt or runtime, [choose a workflow](user-guide/change-scenarios.md).
+If several tasks depend on the change, [review them together](user-guide/workflow-review.md#try-a-small-review)
+and check each result separately.
 
 </div>
 

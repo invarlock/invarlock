@@ -56,9 +56,9 @@ the key must remain outside model execution. See the [local judge boundary](../r
 ## Separate roles and keys
 
 Use different Ed25519 keys for evidence production and independent
-verification. The commands below illustrate both roles. Generate each
-key in its own protected environment with a restrictive umask and a new
-filename.
+verification. The commands below need OpenSSL with Ed25519 support.
+Generate each key in its own protected environment with a restrictive
+umask and a new filename.
 
 ```bash
 umask 077

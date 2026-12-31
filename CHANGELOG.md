@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-31
+
 ### Added
 
 - Optionally accelerate canonical JSON encoding with a separately built
@@ -30,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Run the opt-in [offline vLLM provider](docs/reference/runtime-providers.md)
   with pinned local artifacts and bounded scheduling. Continuous workflows
   support session isolation, targeted cancellation and token-aware admission.
+  For native evidence with this provider on either side, supply the
+  independently approved request digest when verifying the pack.
   Check repeatability on the target deployment before relying on it.
 - Collect bounded groups of local judge trials while preserving individual
   trial identities, coverage checks and evidence limits.
@@ -38,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Inspect paired changes, critical cases, missing grades and uncertainty
   in JSON or HTML. Reassess saved observations under a separate policy
   when they support it. The original result stays intact.
+- Replay [signed verifier receipts](examples/workflow_review/README.md#replay-independent-receipts)
+  in parallel on a CPU. The batch returns results in manifest order and
+  withholds the summary if a receipt fails verification.
 - Compare signed schedules against independent requirements with
   `invarlock verify --workflow-run`. Verification, policy outcomes and
   release decisions remain separate.

@@ -60,6 +60,10 @@ wheel for your platform in [`runtime/wheels`](runtime/wheels/README.md). Keep `u
 `PATH` for lock, distribution and dependency checks. Maintainer tools use
 dependency groups. Published extras contain only optional product features.
 
+The offline documentation tests run `openssl genpkey` for Ed25519 keys.
+On macOS, check `openssl version` in the test shell. If it selects a
+LibreSSL build without Ed25519 support, put OpenSSL 3 first on `PATH`.
+
 For workflow changes, install ShellCheck and the same `actionlint` version as
 CI. With Go installed, run the following command and add Go's binary directory
 to `PATH`.

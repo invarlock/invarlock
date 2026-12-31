@@ -22,6 +22,11 @@ version, source and metadata.
 | `invarlock[vision-text]` | Pillow for vision-text support |
 | `invarlock[judge]` | Pinned Inspect, OpenAI/OpenRouter, Anthropic, Google and HTTP client dependencies for hosted judge collection |
 
+The optional [native JSON encoder](https://github.com/invarlock/invarlock/tree/main/runtime/native-canonical)
+is built separately for the host. It is outside the core release archive
+pair and has its own version. Offline vLLM execution uses a separate
+runtime image. Checking the provider entry point does not load a model.
+
 The local and OpenAI-compatible collectors do not require the Inspect
 extra. Native model execution still needs the appropriate backend,
 runtime resources and model artifacts. The source-only `hf` dependency

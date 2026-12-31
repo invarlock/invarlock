@@ -25,6 +25,14 @@ to decide whether the recipient can accept the evidence.
 | Judge, including native and captured judge requests | [Judge analysis](judge-measurements.md#statistical-scope) | `invarlock/judge-evidence-report-v1` | Offline measurement and analysis replay, with signature presence shown separately |
 | Combined | [Both component decisions](evidence-sets.md) | `invarlock/evidence-set-report-v1` | Component rendering checks, index pins and shared inputs |
 
+For a [workflow review](../user-guide/workflow-review.md#hand-off-the-review),
+`report` requires the recipient's `--trust-profile` and verifies the signed
+review before rendering. Its JSON output is an `invarlock/workflow-profile-v1`
+or `invarlock/workflow-profile-v2`. Read each workflow's coverage, policy
+result and critical cases separately. A verified profile can show a
+regression while the owner's decision is still pending. Use `verify` to
+issue a signed verifier receipt.
+
 The native runtime sections below cover exact match, normalized NLL and
 deterministic extensions. Judge evidence has its own analysis contract,
 including when native models produced the answers.
