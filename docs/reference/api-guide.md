@@ -181,8 +181,13 @@ Replace the illustrative anchors with independently approved values. Before a
 run, inspect both selected images with Docker or Podman and supply those exact
 identities in `runtime_image_digests`. For these repository references,
 use the matching manifest digests from the engine’s `RepoDigests`. For a
-local build, use its full image ID as both the reference and the digest.
-This example assumes native deterministic evidence without GGUF.
+local build, use its full image ID as both the reference and the digest
+where supported. The native [vLLM provider](runtime-providers.md#offline-vllm-text)
+requires a repository digest.
+
+This example uses native receipt v1. For `llama_cpp` or `vllm_offline` on
+either side, supply the same independent `expected_request_digest` to both
+verification calls and use receipt v2.
 
 The result types are:
 
@@ -828,10 +833,12 @@ verification = verify_evidence(
 For native packs, supply the receipt and pack paths plus the independent policy,
 baseline and subject artifact-identity digests, canonical schedule digest,
 baseline and subject runtime digests, expected evidence signer, expected
-verifier identity, expected verifier fingerprint, and the optional normalized-
-request digest. The request digest is required for GGUF evidence. It verifies the receipt
-signature and embedded public-key fingerprint, then compares every statement
-binding with those caller-owned values and the supplied pack manifest.
+verifier identity and expected verifier fingerprint. Omit the request digest
+for receipt v1. Supply the independently approved `expected_request_digest`
+for every v2 receipt. Use v2 if either side uses `llama_cpp` or
+`vllm_offline`. The reader verifies the receipt signature and embedded
+public-key fingerprint, then compares every statement binding with the
+caller-owned values and the supplied pack manifest.
 
 The function returns `ReceiptVerification`. Check `ok` before reading the
 statement, then check `statement["verdict"]["ok"]` separately. A valid
@@ -1050,3 +1057,437 @@ for complete signatures, independent trust preparation and family boundaries.
   conformance obligations.
 - [Reports and receipts](reports.md) explains the trust meaning of result and
   receipt objects.
+
+## Workflow review API
+
+Import `workflows` from `invarlock.engine`. Use `pathlib.Path` arguments.
+The [workflow guide](../user-guide/workflow-review.md) describes the
+independent approval step and the generated inputs.
+
+Read the returned `format` before consuming a profile. For a v2 plan,
+inspect each workflow's `pending_critical` and `critical_failures` alongside
+`unresolved`. For a rated v2 observation, `fractions.Fraction` can read
+any non-null `score_exact` or entry of `rating_values_exact`. The
+[contract](contracts.md#workflow-plan-and-review) defines both versions.
+
+```python
+from pathlib import Path
+from invarlock.engine import workflows
+
+plan, trust = Path("run/plan.json"), Path("run/trust.json")
+key, journal = Path("run/signing.pem"), Path("run/journal")
+print(workflows.preflight(plan, trust))
+for role in ("baseline", "subject", "checks", "judge"):
+    workflows.collect(plan, trust, key, journal, role)
+workflows.publish(plan, trust, key, journal, Path("run/evidence"))
+review = workflows.verify(Path("run/evidence"), trust)
+```
+
+For each `hosted_chat` side, pass a separate [service permit](../user-guide/workflow-review.md#authorize-one-hosted-side)
+to `collect`, for example
+`workflows.collect(plan, trust, key, journal, "subject", service=Path("subject-permit.json"))`.
+This sends model-visible data to the service and can incur charges.
+The permit must cover the plan, side and full `max_calls` from preflight.
+Omit `service` for local stages. Preflight and verification stay offline.
+For OpenRouter, select [`openrouter-tools-v1`](../user-guide/workflow-review.md#use-native-functions-on-openrouter)
+in the deployment settings to send typed function declarations and
+call IDs. Use the same `collect` and simulator interfaces.
+Set the optional [per-call metadata limit](contracts.md#hosted-workflow-deployments)
+in `settings.max_call_metadata_bytes` before computing `artifact`.
+`workflows.storage_requirements(plan, trust)` reserves that many bytes
+per possible tool turn, defaulting to 768.
+
+For native tool workloads, `workflows.preflight(plan, trust, probe_tool_turn=True)`
+checks that each native tokenizer repeatedly distinguishes
+[sampled synthetic tool calls and observations](../user-guide/workflow-review.md).
+This opt-in check does not collect model outputs.
+
+Use `workflows.preflight(plan, trust, parallel=True)` to overlap the two
+deployment checks on CPU. The default is serial. Native workers authenticate
+and tokenize their inputs. Hosted estimates use request bytes plus the
+declared overhead. For the `"checks"` stage, `collect`
+accepts `check_workers=1` through `16` to limit concurrent software
+checks within a batch. The default is one. The host retains control of
+admission, signing and ordered publication.
+
+For each continuous deployment, the preflight result under
+`["deployments"][side]` includes requested `concurrency` and the
+[response frame ceiling](contracts.md#workflow-plan-and-review)
+in `effective_concurrency`. Compare both with `["scheduler"]["peak_requests"]`
+in the collection result when the scheduler ran.
+
+At every continuous width, `max_opening_concurrency` also bounds the
+first admissions by queue size and the active token limit. The
+`shortest_opening_tokens_at_cap` field gives the tokens needed for
+the shortest openings at the requested width, including the output
+reserve per slot. It is null when there are too few openings. Later
+turns and actual GPU capacity can further limit throughput.
+
+For a continuous deployment or judge stage, pass `control=Path("control.json")`
+to `collect` for [operator controls](../user-guide/workflow-review.md#control-continuous-collection).
+`max_batches` counts new durable slots. The return value includes `complete`,
+the number of retained `records` and, when the scheduler ran, per-invocation
+`scheduler` statistics. Peak reservations include output allowances.
+
+`expectations(plan_object, signer_fingerprint)` returns the approval fields.
+`providers()` lists session providers. `ballot(tasks, key, decisions, output)`
+signs a masked assignment. `render_report(evidence, trust, html=path)` verifies
+again. `verify_receipt(evidence, trust, receipt, fingerprint, identity)`
+requires the exact external receipt and approved verifier.
+
+For `workflows.ballot`, provide one decision per token in `tasks["items"]`.
+Use a number in [0, 1] or `None` for scalar items. For an item containing
+`criteria`, supply the entire criterion ID map. For example, a reviewer
+who found an unsupported return count could record the following decision.
+
+```json
+{"shipments": "pass", "returns": "fail"}
+```
+
+Store that object at `decisions[token]` for the corresponding item.
+
+Use `"abstain"` for an obligation that cannot be assessed. Reviewers
+must check each assignment before signing. The function checks the
+reviewer key, task shape and complete decision set. The verifier checks
+the signed decisions against assignments reconstructed from the plan
+and both frozen answers. See [require separate marks](../user-guide/workflow-review.md#require-separate-marks).
+
+For an [automatic panel](../user-guide/workflow-review.md#use-an-automatic-panel),
+use the separate signing API. Keep the private key outside the inference
+worker. The call takes a decoded assignment, two paths and a mapping
+from each assigned token to one trial.
+
+```python
+from invarlock import workflows
+
+
+def sign_trials(tasks, key, trials, output, *, approved_assignment, approved_member):
+    workflows.machine_ballot(
+        tasks, key, trials, output,
+        expected_tasks=approved_assignment,
+        expected_machine=approved_member,
+    )
+```
+
+Obtain both values independently. Use `invarlock.workflows.contracts.digest`
+on the approved assignment reconstructed from frozen answers and on the
+corresponding member of the approved plan. Reading both pins from the
+incoming assignment would defeat this check.
+
+| Trial `status` | `response` | `decision` supplied to the signer |
+| --- | --- | --- |
+| `graded` | SHA-256 of the exact reply | Number in [0, 1] or complete criterion map with a definite score |
+| `abstained` | SHA-256 of the exact reply | `None` for a scalar or complete marks with at least one abstention and no failure |
+| `malformed` | SHA-256 of the exact reply | `None` |
+| `infrastructure` | `None` | `None` |
+
+Digests use `sha256:` followed by 64 lowercase hexadecimal digits.
+A failing criterion still gives zero if another criterion is unknown.
+Include scheduled adjudications even when the marks will go unused.
+The signer rejects missing or added tokens and a task for a different
+member. Keep the original response bytes protected for independent audits.
+
+Pass `explain=True` to `workflows.render_report(evidence, trust)` for
+the [advisory explanation](../user-guide/workflow-review.md#explain-a-result).
+The function verifies once and returns the same profile fields plus
+`explanation`. Its `variants` and `paired_usage` maps use the verified slot
+and workflow IDs. For masked reviewer workflows, inspect
+`explanation["reviewer_coverage"][workflow_id][side]` for primary ballot
+coverage and adjudicator use. Use the original profile for receipt comparisons.
+For workflows with a recorded infrastructure failure, read
+`explanation["infrastructure_coverage"][workflow_id][side]`. This map is
+optional. Older explanations can omit it even when a failure occurred.
+
+Pass `case_ids=("intake/t0-case0/v0",)` to `workflows.render_report` to
+open specific variants in HTML. Supply up to 50 unique, exact IDs from
+the profile. This adds an unsigned `case_selection` to the returned view
+and any insights file. All workflows, variants and requested explanations
+remain available. Use the original profile for receipt comparisons.
+
+`verify_records(evidence, trust)` returns the verified profile, plan and
+replayed records keyed by role and slot, including reconstructed compact
+traces. Pass `include_checkpoint_times=True` to attach `checkpoint_times`
+to each replayed record. Its `started_ns` is the earliest attempt start
+on that signed page and `ended_ns` is the page completion. These collector
+timestamps can span multiple attempts. Records on a page share them. They
+do not measure individual session durations or authenticate the collector's
+clock. The verified profile is unchanged.
+Treat the returned answers and observations as untrusted content.
+Keep them private unless authorized for disclosure.
+`storage_requirements(plan, trust)` checks the approved files and returns
+separate journal and package projections without starting workers.
+Read `storage_warning` alongside those estimates. For expanded checkpoints,
+the warning also considers escaped text and repeated observations.
+
+Use `rescore(evidence, trust, revised_plan, key, output)` only for complete
+records. Supply an independently chosen revised plan to
+`verify_rescore(evidence, trust, revised_plan, output)`. Only policy or
+same-kind structured, numeric, text and state rules may change. The original
+remains intact. Both functions expect the collector's key identity by default.
+For a recipient's own analysis, independently pin a different signing key
+and pass its fingerprint to **both** functions.
+
+```python
+from pathlib import Path
+
+from invarlock.engine import workflows
+
+evidence = Path("run/evidence")
+trust = Path("approved/trust.json")
+revised_plan = Path("approved/revised.json")
+reviewer_key = Path("private/reviewer.pem")
+approved_reviewer = Path("approved/reviewer.sha256").read_text().strip()
+output = Path("linked-review.json")
+
+workflows.rescore(
+    evidence, trust, revised_plan, reviewer_key, output,
+    rescorer_fingerprint=approved_reviewer,
+)
+linked = workflows.verify_rescore(
+    evidence, trust, revised_plan, output,
+    rescorer_fingerprint=approved_reviewer,
+)
+```
+
+The returned profile reflects the new rules. The associated collector,
+original review, revised inventory and signer remain separately identifiable.
+Changing the question, reference, runtime, judge or rubric needs new
+observations. A rescore never spends inference tokens.
+
+`precision(units, family, alpha)`, `paired_summary(pairs)` and `estimate`
+are advisory. Supply `estimate` with low, central and high timing scenarios
+in order of total duration. Equal totals are allowed. Use finite,
+nonnegative numbers for seconds, the hourly rate and additional charges.
+The [example](https://github.com/invarlock/invarlock/tree/main/examples/workflow_review)
+keeps judge time, retries, storage and transfer separate.
+
+### Qualify workflow schedules
+
+`workflows.qualify_schedules(requirements, runs)` reads the recipient's
+[requirements](contracts.md#workflow-schedule-qualification) and a
+mapping from each required run name to its signed review directory.
+The check runs on CPU without a worker, model or signing key.
+
+```python
+from pathlib import Path
+
+from invarlock.engine import workflows
+
+result = workflows.qualify_schedules(
+    Path("approved/requirements.json"),
+    {"serial": Path("serial/evidence"), "batch": Path("batch/evidence")},
+)
+print(result["verified"], result["result"], result["owner_decision"])
+```
+
+Check both `verified` and `result`. A verified comparison can report
+`qualified`, `changed` or `insufficient_evidence`. Keep the original
+workflow policy results separate. The owner decision stays unset.
+See the [CLI results](cli.md#qualify-workflow-schedules) for the
+corresponding exit codes.
+
+### Operator-supplied simulators
+
+For a trusted offline implementation, use the separately approved identity
+and a local function. The function takes `slot, fixture, history, name,
+arguments`. Each history item contains `name`, `arguments` and `response`.
+Reconstruct state from the named fixture and preceding calls on every
+invocation, including after an interruption. Return exactly `ok` (Boolean),
+`observation` (JSON) and `state` (a SHA-256 commitment). A refused call must
+leave the state unchanged. Only deterministic local simulation is supported.
+The host authenticates the implementation and fixture before registration.
+
+```python
+from invarlock.engine import workflows
+
+
+def collect_sides(plan, trust, key, journal, approved_identity, local_handler):
+    with workflows.simulator(approved_identity, local_handler):
+        for side in ("baseline", "subject"):
+            result = workflows.collect(plan, trust, key, journal, side)
+            if not result["complete"]:
+                raise RuntimeError(f"Resume {side} before switching")
+```
+
+Registering the same handler during verification additionally checks each
+observation. Without the handler, replay checks the collector's signed
+observations and state commitments. A commitment alone cannot prove that a
+private implementation applied the intended effect.
+
+### Separate checkers
+
+Use `workflows.assessment_requests(plan, trust, journal, include_inputs=True)`
+or the [private request export](../user-guide/workflow-review.md#check-projects-and-protected-observations).
+For each export take the plan digest, slot, side and case from the
+independently approved schedule. Check their binding before evaluating.
+The collector checks the result again against its authenticated sessions.
+
+```python
+from invarlock.engine import workflows
+
+
+def checked_inputs(export, plan_id, slot, side, case):
+    record = workflows.verify_assessment_input(export, plan_id, slot, side, case)
+    return record["answer"], workflows.calls(record)
+```
+
+Apply the pinned method to the exact answer, calls and approved private
+material. On a completed check, call
+`workflows.attest(export["request"], checker_key, outcome, details, resources)`.
+Use a separate private checker key. Only include approved, non-sensitive
+observations in `details`. Each signed object is limited to 8 KiB. An ordinary
+assessment accepts `passed`, `failed`, `manual`, `execute` or `infrastructure`.
+Referrals stay open until the required evidence exists. Establish the
+required review and execution rules before issuing final observations.
+
+### Ordered project checks
+
+For a protected `suite`, verify the assessment input first. Pass the exact
+answer string to `workflows.project_requests(suite, answer)` to inspect the
+jobs without executing code. Both launchers below follow the same order.
+
+| Submission | Jobs in order |
+|---|---|
+| Clean start, invalid submission or no applicable change | `before` on the starting tree |
+| Valid repair of a faulty start | `before`, then `after` on the edited tree |
+| Valid fault finding on a faulty start | `before`, then `reference`, `alternate` and `probe` |
+
+`before` and `after` use the full input array in test order. The last three
+jobs for a finding each use `[submitted_probe]`, first on the two reference
+trees in order, then on the starting tree. Run them separately even when
+the probe appears in the full array.
+
+Each job contains `role`, `tree`, `driver`, `environment`, `count` and
+`inputs`. Use `digest` from `invarlock.engine` for JSON commitments. It
+hashes compact UTF-8 JSON with sorted object keys and a final newline.
+The result is `sha256:` followed by the lowercase hex digest. The tree
+commitment is the digest of the map from each path to the digest of its
+file value.
+`inputs` and the suite's `expected` commit to their respective ordered
+arrays. A text driver's digest covers the JSON string with its exact line
+endings.
+
+#### Use the built-in worker
+
+Supply a separately approved local Docker image ID (`sha256:` and 64
+lowercase hex digits) as both `image` and `suite["environment"]`. The private
+[project asset](https://github.com/invarlock/invarlock/tree/main/examples/workflow_review/projects)
+contains `files`, `tests` (ordered `input` and `expected` pairs) and
+`references` (file maps). Choose one driver layout when preparing the suite.
+
+- Include the non-editable `main.py`, `main.ts` or `main.go` in every tree.
+  Set `suite["driver"]` to its entry in `suite["starting"]`.
+- Alternatively, add `driver` to the asset as text with no NUL characters
+  and at least one character other than whitespace. Set
+  `suite["driver"] = digest(asset["driver"])`. Omit the main file from every
+  tree and its commitments. The launcher adds that file only to each worker
+  request. Reserve the name even under case-insensitive comparison.
+
+Go also requires a non-editable `go.mod`. Each job uses a fresh
+network-disabled container. It receives the effective files and inputs.
+Keep expected outputs and signing keys on the host. The 4,096-file limit
+includes the driver. The starting and reference payloads including all
+inputs must each fit in 14 MiB. The worker accepts up to 16 MiB per request
+and returns up to 4 MiB.
+
+```python
+from invarlock.engine import workflows
+
+
+def check_project(
+    export, plan_id, slot, side, case, asset_path, approved_image, checker_key, resources
+):
+    record = workflows.verify_assessment_input(export, plan_id, slot, side, case)
+    if record["answer"] is None:
+        raise ValueError("No submission available for project checks")
+    runs = workflows.run_project_checks(
+        case["grade"]["suite"], record["answer"], asset_path, image=approved_image
+    )
+    workflows.attest(
+        export["request"], checker_key, "checked", {"runs": runs}, resources
+    )
+```
+
+#### Use an operator-supplied harness
+
+Use `workflows.run_external_project_checks` when your approved harness
+controls the file layout and execution. Pass the driver text separately
+and set `suite["driver"] = digest(driver)`. The asset has only `files`,
+`tests` and `references`. Pin the exact environment object below with
+`suite["environment"] = digest(environment)` before collection. Supply
+independently approved SHA-256 identities for the image, dependency
+inventory and runner. Bind the fixed invocation, file layout and resource
+limits to the runner identity.
+
+```python
+from invarlock.engine import digest, workflows
+
+
+def check_external(suite, answer, asset_path, driver, image, dependencies, runner, execute):
+    environment = {
+        "version": 1,
+        "language": suite["language"],
+        "image": image,
+        "dependencies": dependencies,
+        "runner": runner,
+        "driver": digest(driver),
+    }
+    return workflows.run_external_project_checks(
+        suite, answer, asset_path, environment=environment, driver=driver, execute=execute
+    )
+```
+
+The trusted local callback `execute(job, payload)` receives the job and
+canonical JSON bytes containing exactly `environment`, `driver`, `files`
+and `inputs`. The API calls it in the operator process. Never load it from
+an evidence package. The callback must verify the actual runtime and
+dependencies, protect the driver and test material, isolate each run
+from the network, host files and keys, bound time and resources, limit
+output before reading it and clean up.
+
+Return exactly `{"request": digest(job), "status": "observed", "outputs": values}`
+with one JSON value per input in order. For `interrupted`, `invalid` or
+`infrastructure`, return `None` for `outputs`. Each external payload and
+encoded output array has a 32 MiB limit. Both launchers limit the asset
+to 32 MiB. The 14 MiB starting and reference checks cover files and inputs.
+For the external harness, the separate driver and environment enter only
+the 32 MiB payload check.
+
+#### Replay and inspect individual examples
+
+Both launchers return the ordered jobs with `status` and `outputs` added.
+For an observation, `outputs` now holds the digest of the entire ordered
+array. Otherwise it is null. An observed starting result that contradicts
+the suite's `faulty` flag raises an error. Attest the runs as `checked` or
+retain an unresolved referral.
+
+Offline replay checks the job bindings and compares commitments without
+executing the project. A vector digest alone cannot prove isolation,
+locate a failure among several tests or recover an individual output.
+Mechanical success still requires the declared independent review.
+
+Keep the raw arrays with the authorized operator. To choose examples
+privately from already aligned results, use `workflows.select_probes`.
+
+```python
+from invarlock.engine import workflows
+
+controls = workflows.select_probes(
+    inputs=[0, 4, 5],
+    expected=[0, 1, 2],
+    observed=[0, 1, 1],
+    references=[[0, 1, 2]],
+)
+print(controls["agreeing"], controls["distinguishing"])  # [0, 1] [2]
+```
+
+Supply nonempty, equal-length JSON lists with distinct inputs. Omit
+`references` or supply a nonempty list of vectors, each reproducing every
+expected result. Set `allow_null=True` only when a top-level null entry
+is known data. Never fill a missing observation. Canonical comparisons
+distinguish `true`, `1` and `1.0`. The result includes `count`, vector
+digests under `inputs`, `expected` and `observed`, reference digests or null
+under `references`, and zero-based indices in input order. An empty index
+list means no example of
+that kind was found. The caller establishes alignment and reference
+independence. Selection cannot establish how a separate probe will run.

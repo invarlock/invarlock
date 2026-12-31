@@ -165,8 +165,9 @@ invarlock verify artifacts/evidence/ \
   --verifier-identity release-verifier
 ```
 
-When either side uses `llama_cpp`, also pass the independently approved
-`--expected-request-digest`. It is optional for other native providers.
+When either side uses `llama_cpp` or `vllm_offline`, also pass the
+independently approved digest with `--expected-request-digest`. This pin is
+optional for other native providers.
 Supplying that digest selects a native v2 receipt. You can also provide
 the policy and anchors together in a native `--trust-profile` instead of
 the individual flags.

@@ -43,12 +43,16 @@ import sys
 from pathlib import Path
 import invarlock
 import invarlock.cli.app
-import invarlock.runtime_providers.hf_transformers
-import invarlock.runtime_providers.hf_vision_text
-import invarlock.runtime_providers.llama_cpp
-import invarlock.runtime_providers.tensorrt_llm
+from invarlock.core.builtin_plugin_catalog import BUILTIN_RUNTIME_PROVIDERS
 
 distribution = metadata.distribution(\"invarlock\")
+entries = distribution.entry_points.select(group="invarlock.runtime_providers")
+expected = [(p.name, f"{p.module}:{p.class_name}") for p in BUILTIN_RUNTIME_PROVIDERS]
+if sorted((e.name, e.value) for e in entries) != sorted(expected):
+    raise ValueError("candidate runtime provider entry points differ from the catalog")
+for entry in entries:
+    if entry.load().name != entry.name:
+        raise ValueError("candidate runtime provider identity mismatch")
 distribution_root = Path(distribution.locate_file(\"\")).resolve()
 invarlock_modules = {
     name: str(Path(module.__file__).resolve())
@@ -95,15 +99,19 @@ _FIRST_PARTY_RUNTIME_PROVIDERS = {
         "runtime_qualification": "not_probed",
         "support_tier": "core_supported",
     },
+    "vllm_offline": {
+        "module": "invarlock.runtime_providers.vllm_provider",
+        "connector_status": "ready",
+        "backend_delivery": "runtime_image",
+        "runtime_qualification": "not_probed",
+        "support_tier": "core_supported",
+    },
 }
 _PROBED_INVARLOCK_MODULES = frozenset(
     {
         "invarlock",
         "invarlock.cli.app",
-        "invarlock.runtime_providers.hf_transformers",
-        "invarlock.runtime_providers.hf_vision_text",
-        "invarlock.runtime_providers.llama_cpp",
-        "invarlock.runtime_providers.tensorrt_llm",
+        *(item["module"] for item in _FIRST_PARTY_RUNTIME_PROVIDERS.values()),
     }
 )
 

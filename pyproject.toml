@@ -160,6 +160,7 @@ hf_transformers = "invarlock.runtime_providers.hf_transformers:HFTransformersPro
 llama_cpp = "invarlock.runtime_providers.llama_cpp:LlamaCppProvider"
 tensorrt_llm = "invarlock.runtime_providers.tensorrt_llm:TensorRTLLMProvider"
 hf_vision_text = "invarlock.runtime_providers.hf_vision_text:HFVisionTextProvider"
+vllm_offline = "invarlock.runtime_providers.vllm_provider:VLLMProvider"
 
 # Console scripts
 [project.scripts]

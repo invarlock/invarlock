@@ -284,7 +284,8 @@ The verifier must obtain these values through its own trusted channel:
 - the expected canonical schedule digest;
 - expected baseline and subject runtime-image digests;
 - expected evidence-signer fingerprint;
-- expected normalized-request digest when either side uses `llama_cpp`;
+- expected normalized-request digest if either side uses `llama_cpp` or
+  `vllm_offline`, and
 - its verifier identity and private key.
 
 ```bash

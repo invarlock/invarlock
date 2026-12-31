@@ -293,6 +293,15 @@ def response_facts(
         )
     message = choice["message"]
     if (
+        message.get("refusal") not in (None, "")
+        or choice.get("native_finish_reason") in ("refusal", "content_filter")
+        or choice.get("error") is not None
+        or value.get("error") is not None
+    ):
+        raise OpenAICompatibleContractError(
+            "compatible response reports a refusal, filter or provider error"
+        )
+    if (
         message.get("tool_calls") not in (None, [])
         or message.get("function_call") is not None
     ):

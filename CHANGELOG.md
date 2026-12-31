@@ -12,6 +12,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optionally accelerate canonical JSON encoding with a separately built
   [host extension](runtime/native-canonical/README.md). The core wheel uses
   Python by default. Both paths preserve the existing evidence formats.
+- Require complete replies, unique response IDs and the expected upstream
+  provider in the [hosted capture example](examples/hosted-service/README.md).
+  Explicit refusals and service errors block scoring even when accompanied
+  by plausible text.
+- Define ordered workflows, cases, tool permissions, grading rules and
+  policy requirements in a versioned workflow plan. The plan separates
+  deployment inputs from references and protected tests.
+- Collect deployments separately with bounded checkpoints, explicit recovery
+  rules and isolated tool sessions. The optional hosted chat profile binds
+  native calls to local observations and preserves service-reported usage.
+- Check structured answers, units, decimal calculations and simulated
+  actions. Run Python, TypeScript and Go submissions in isolated CPU
+  workers. Retain signed test observations for offline review.
+- Record masked ratings, abstentions and adjudication against frozen
+  answers. Missing grades and infrastructure failures stay visible.
+- Run the opt-in [offline vLLM provider](docs/reference/runtime-providers.md)
+  with pinned local artifacts and bounded scheduling. Continuous workflows
+  support session isolation, targeted cancellation and token-aware admission.
+  Check repeatability on the target deployment before relying on it.
+- Collect bounded groups of local judge trials while preserving individual
+  trial identities, coverage checks and evidence limits.
+- Use [workflow reviews](docs/user-guide/workflow-review.md) to preflight
+  capacity and precision, sign results and independently verify them on CPU.
+  Inspect paired changes, critical cases, missing grades and uncertainty
+  in JSON or HTML. Reassess saved observations under a separate policy
+  when they support it. The original result stays intact.
+- Compare signed schedules against independent requirements with
+  `invarlock verify --workflow-run`. Verification, policy outcomes and
+  release decisions remain separate.
 
 ### Changed
 
@@ -21,6 +50,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Reuse the checked plan and canonical measurement digest within each operation.
 - Release captured records before rendering reports, including comparisons
   with an earlier evidence pack.
+
+### Fixed
+
+- Reject conflicting successful ratings and explicit refusals when
+  checking compatible hosted judge responses.
 
 ### Security
 

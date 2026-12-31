@@ -321,7 +321,7 @@ selectable metric and has no policy threshold, confidence interval, or verdict
 authority.
 
 The built-in HF provider supports exact-match and normalized-NLL collection for `text_causal`. The
-built-in GGUF, TensorRT-LLM, and Hugging Face vision-text providers currently
+built-in GGUF, TensorRT-LLM, offline vLLM and Hugging Face vision-text providers
 support exact match for their declared tasks. Import execution support remains
 provider-specific: both imported provider receipts must declare the selected
 task and collection metric. Judge and deterministic scorer extensions collect authenticated text outputs

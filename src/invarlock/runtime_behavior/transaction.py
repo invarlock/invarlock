@@ -30,6 +30,10 @@ from invarlock.core.runtime_provider import (
     artifact_identity_sha256,
     load_runtime_behavioral_schedule,
 )
+from invarlock.core.runtime_provider.offline_profile import (
+    batch_requirement,
+    permitted_batch,
+)
 from invarlock.filesystem.atomic_directory import (
     AtomicDirectoryExistsError,
     AtomicDirectoryPublicationError,
@@ -275,8 +279,8 @@ def _score_side(
     provider.validate_config(spec)
     if provider.name != spec.provider_name:
         raise RuntimeEvidenceError("provider and model spec do not agree")
-    if spec.settings.get("batch_size") != 1:
-        raise RuntimeEvidenceError("strict paired execution requires batch_size=1")
+    if not permitted_batch(spec.provider_name, spec.settings.get("batch_size")):
+        raise RuntimeEvidenceError(batch_requirement(spec.provider_name))
     capabilities = provider.capabilities()
     if capabilities.provider_name != provider.name:
         raise RuntimeEvidenceError("provider capabilities identity is invalid")

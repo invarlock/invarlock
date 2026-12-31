@@ -3,6 +3,8 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
+import sys
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -161,6 +163,47 @@ def test_import_probe_parses_complete_identity() -> None:
     )
     assert imported.module_file.name == "__init__.py"
     assert imported.distribution_root == Path("/tmp/site").resolve()
+
+
+@pytest.mark.parametrize("variant", ["correct", "missing", "wrong", "duplicate"])
+def test_wheel_probe_requires_exact_offline_provider_entry(
+    tmp_path: Path, variant: str
+) -> None:
+    root = Path(__file__).resolve().parents[2]
+    group = "invarlock.runtime_providers"
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    entries = project["project"]["entry-points"][group]
+    if variant == "missing":
+        del entries["vllm_offline"]
+    if variant == "wrong":
+        entries["vllm_offline"] = entries["hf_transformers"]
+    rows = [f"{name} = {target}" for name, target in entries.items()]
+    if variant == "duplicate":
+        rows.append(f"vllm_offline = {entries['vllm_offline']}")
+    info = tmp_path / "invarlock-1.2.3.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text(
+        "Name: invarlock\nVersion: 1.2.3\n", encoding="utf-8"
+    )
+    (info / "entry_points.txt").write_text(
+        "\n".join([f"[{group}]", *rows]), encoding="utf-8"
+    )
+    probe = "import sys\nsys.path[:0] = sys.argv[1:]\n" + preflight._IMPORT_PROBE
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", probe, str(tmp_path), str(root / "src")],
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if variant == "correct":
+        assert result.returncode == 0, result.stderr
+        module = "invarlock.runtime_providers.vllm_provider"
+        assert module in json.loads(result.stdout)["invarlock_modules"]
+        assert module in preflight._PROBED_INVARLOCK_MODULES
+    else:
+        assert result.returncode != 0
+        assert "runtime provider entry points" in result.stderr
 
 
 @pytest.mark.parametrize(

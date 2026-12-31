@@ -320,7 +320,13 @@ def test_core_boundary_rejects_corrupted_installed_surface(monkeypatch, failure)
             else original_version(name)
         ),
     )
-    names = ["hf_transformers", "hf_vision_text", "llama_cpp", "tensorrt_llm"]
+    names = [
+        "hf_transformers",
+        "hf_vision_text",
+        "llama_cpp",
+        "tensorrt_llm",
+        "vllm_offline",
+    ]
     monkeypatch.setattr(
         importlib.metadata,
         "distribution",
@@ -343,6 +349,7 @@ def test_core_boundary_rejects_corrupted_installed_surface(monkeypatch, failure)
     )
     for optional in (
         "torch",
+        "vllm",
         "transformers",
         "llama_cpp",
         "tensorrt_llm",

@@ -40,7 +40,9 @@ def test_version_callback_emits_installed_and_source_fallback_versions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rendered: list[str] = []
-    monkeypatch.setattr(cli_module, "console", SimpleNamespace(print=rendered.append))
+    monkeypatch.setattr(
+        cli_module, "_console", lambda: SimpleNamespace(print=rendered.append)
+    )
     monkeypatch.setattr(cli_module, "version", lambda _name: "1.2.3")
 
     with pytest.raises(Exception) as installed_exit:

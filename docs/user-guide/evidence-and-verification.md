@@ -79,9 +79,9 @@ trusted key registry or authenticated handoff, never from the submitted bundle.
 
 Use the [independent sources below](#obtain-each-anchor-independently)
 for the policy, both artifact identities, both runtime digests, the schedule
-and the evidence signer. For `llama_cpp` on either side, include the
-normalized-request digest with `--expected-request-digest`. A request pin is
-optional for other providers.
+and the evidence signer. If either side uses `llama_cpp` or `vllm_offline`,
+include the normalized-request digest with `--expected-request-digest`.
+A request pin is optional for other providers.
 
 Use a stable verifier identity, a separate Ed25519 signing key and a
 new receipt path outside the evidence directory.
@@ -122,7 +122,7 @@ override a profile, and the signed receipt records its canonical digest.
 | Artifact-identity digests | Approved build or artifact-registry record over the canonical provider identity bytes | Baseline or subject digest read from the submitted manifest |
 | Canonical schedule digest | Approved evaluation-plan record over the exact canonical schedule bytes | Dataset digest read from the submitted manifest |
 | Runtime digests | Pinned image build or deployment record | Runtime manifest inside the pack |
-| Normalized-request digest (required for GGUF) | Independently reviewed normalized request or approved preflight record | Request digest copied from the submitted pack |
+| Normalized-request digest (required for `llama_cpp` or `vllm_offline`) | Independently reviewed normalized request or approved preflight record | Request digest copied from the submitted pack |
 | Evidence-signer fingerprint | Authorized signer registry or authenticated handoff | Public key embedded in the pack signature |
 | Verifier key and identity | Verifier-owned configuration | Values proposed by the evidence signer |
 
@@ -243,8 +243,8 @@ verifier identity, and verifier fingerprint. It does not discover authorization
 from the receipt itself. Its `ok` authenticates the statement, including an
 authentic rejection; separately require `statement.verdict.ok` for acceptance.
 
-Supply `expected_request_digest` when validating a v2 native receipt, including
-GGUF evidence. When receipt issuance used a trust profile, also supply its
+Supply `expected_request_digest` for every v2 native receipt. Omit it
+for v1. When receipt issuance used a trust profile, also supply its
 independently obtained `expected_trust_profile_digest`. Omitting that argument
 expects a receipt with no recorded profile digest, as produced with explicit
 trust options; it does not disable the profile check.

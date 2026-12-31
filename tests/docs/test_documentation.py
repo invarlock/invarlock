@@ -91,6 +91,7 @@ EXPECTED_DOC_PAGES = {
     "user-guide/modelkit-handoff.md",
     "user-guide/runtime-providers.md",
     "user-guide/schedule-and-policy.md",
+    "user-guide/workflow-review.md",
     "user-guide/troubleshooting.md",
     "user-guide/verification-failure-lab.md",
 }

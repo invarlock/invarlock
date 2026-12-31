@@ -17,6 +17,7 @@ nav:
       - user-guide/runtime-providers.md
       - user-guide/evaluation-request.md
       - user-guide/schedule-and-policy.md
+      - user-guide/workflow-review.md
       - user-guide/evidence-and-verification.md
       - user-guide/verification-failure-lab.md
       - user-guide/diagnostics.md

@@ -681,7 +681,7 @@ Native and captured deterministic receipts contain a `statement` and a
 | Statement format | Evidence family | Request anchor |
 | --- | --- | --- |
 | `invarlock/evidence-verification-receipt-v1` | Native deterministic | Absent |
-| `invarlock/evidence-verification-receipt-v2` | Native deterministic | Required, including for `llama_cpp` evidence |
+| `invarlock/evidence-verification-receipt-v2` | Native deterministic | Required, including for `llama_cpp` or `vllm_offline` on either side |
 | `invarlock/evidence-verification-receipt-v3` | Captured | Required alongside both complete-run digests |
 
 The following example shows the statement inside a native v1 receipt.

@@ -15,18 +15,24 @@
 Use a wheel and example files from the same source revision. For released
 packages, follow [matching wheels and examples](getting-started.md#matching-wheels-and-examples).
 
-Use this workflow when the evaluated subject is a hosted model or an application
-using one. Your harness makes fresh service calls and retains the results.
-InvarLock imports those results through `execution.mode: captured`. The core
-provides comparison, signed evidence, offline verification and reports. It does
-not supply a native hosted runtime, scheduling service or continuous monitoring
-guarantee.
+Use this guide when your harness captures a hosted model or an application
+using one. InvarLock imports the retained results through
+`execution.mode: captured`. This route lets you compare a fresh capture
+with a historical baseline without calling the old endpoint.
+
+To collect new chat responses directly under a workflow plan, follow
+[Plan a hosted deployment offline](workflow-review.md#plan-a-hosted-deployment-offline).
+The `hosted_chat` provider requires a separate `--workflow-service` permit
+for each hosted side. Collection sends data to the service and can incur
+charges. The resulting workflow review uses its own plan and trust inputs.
+Keep earlier captured packs and their receipts under the original contract.
 
 A passing comparison applies to the recorded cases, configuration, environment
 and observation window. It cannot establish that the service stayed unchanged
-between campaigns. A model label or revision tells you what the endpoint
-reported. The saved exchange cannot establish which weights the provider loaded,
-what instructions it applied internally or whether the model is safe.
+between campaigns. Distinguish owner labels from model IDs or revisions
+reported by the endpoint. The saved exchange cannot establish which weights
+the provider loaded, what instructions it applied internally or whether
+the model is safe.
 
 ## Set the criteria before capture<span id="fix-the-decision-before-capture"></span>
 
@@ -159,8 +165,8 @@ clock. UTC timestamps describe observation windows and request ordering.
 Replay checks those bounds separately because the system clock can change
 during capture. These timings cannot establish execution time inside the service.
 
-A hosted canonical run uses `artifact_digest: null` and the explicit
-`service_identity` described in the [record reference](../reference/evaluation-records.md#hosted-service-identity).
+For a hosted capture, the canonical run uses `artifact_digest: null` and
+the explicit `service_identity` described in the [record reference](../reference/evaluation-records.md#hosted-service-identity).
 It records the provider, service, deployment, requested model, observed model and
 exposed revision when available, configuration digest, harness identity and UTC
 observation window. Unavailable observed identities remain `null`. Do not hash a

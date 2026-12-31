@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import re
 from html import escape as html_escape
+from typing import Any
 
 _DISPLAY_CONTROL_RE = re.compile(
     r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]"
@@ -33,6 +35,40 @@ def escape(value: str, quote: bool = True) -> str:
     """Show terminal control bytes literally before escaping report markup."""
     visible = visible_controls(value)
     return html_escape(visible, quote=quote)
+
+
+def _detail_content(data: Any) -> str:
+    # Preview text is intentionally not necessarily JSON: bounded walkers may
+    # insert elision markers. Escape it directly rather than parsing it.
+    if (
+        isinstance(data, dict)
+        and data.get("preview_only") is True
+        and isinstance(data.get("text"), str)
+    ):
+        note = str(
+            data.get("note", "Bounded preview; full values remain in the evidence.")
+        )
+        limits = data.get("limits", {})
+        return (
+            "<p>"
+            + escape(note)
+            + "</p><pre>"
+            + escape(data["text"])
+            + '</pre><p class="scope">Preview limits: '
+            + escape(
+                json.dumps(limits, ensure_ascii=False, sort_keys=True, allow_nan=False)
+            )
+            + "</p>"
+        )
+    return (
+        "<pre>"
+        + escape(
+            json.dumps(
+                data, ensure_ascii=False, indent=2, sort_keys=True, allow_nan=False
+            )
+        )
+        + "</pre>"
+    )
 
 
 def markdown_text(value: str) -> str:

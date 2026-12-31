@@ -49,8 +49,8 @@ def test_cli_import_verify_report_is_a_real_signed_transaction(
 ) -> None:
     monkeypatch.setattr(
         importlib.import_module("invarlock.cli.app"),
-        "console",
-        Console(width=terminal_width, markup=False, highlight=False),
+        "_console",
+        lambda: Console(width=terminal_width, markup=False, highlight=False),
     )
     material = _materialize_request(tmp_path)
     evidence_key, evidence_fingerprint = _key(tmp_path / "evidence.pem")
@@ -173,8 +173,8 @@ def test_failed_verdict_still_discloses_its_signed_receipt(
 ) -> None:
     monkeypatch.setattr(
         importlib.import_module("invarlock.cli.app"),
-        "console",
-        Console(width=terminal_width, markup=False, highlight=False),
+        "_console",
+        lambda: Console(width=terminal_width, markup=False, highlight=False),
     )
     material = _materialize_request(tmp_path)
     evidence_key, evidence_fingerprint = _key(tmp_path / "evidence.pem")

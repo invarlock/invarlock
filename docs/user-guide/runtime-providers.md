@@ -26,6 +26,7 @@ provider discovery.
 
 | Artifact and provider | Preparation |
 | --- | --- |
+| [Offline vLLM](../reference/runtime-providers.md#offline-vllm-text) with `vllm_offline` | Pin the local snapshot, tokenizer, CUDA image and generation settings. |
 | [Local safetensors checkpoint](#hugging-face-transformers) with `hf_transformers` | Prepare the checkpoint and runtime image. |
 | [Vision-text checkpoint](#hugging-face-vision-text) with `hf_vision_text` | Install Pillow with the `vision-text` extra and authenticate the image content store. |
 | [GGUF file](#gguf-and-llamacpp) with `llama_cpp` | Inspect the runtime and its native backend. |
@@ -34,7 +35,7 @@ provider discovery.
 The text providers declare `text_causal`. Vision-text declares
 `vision_text_generation`. Choose the observations your comparison needs.
 
-- All four providers support `exact_match`. Native judging and deterministic
+- The providers support `exact_match`. Native judging and deterministic
   extensions use the same authenticated text outputs and score them separately.
   Native judging requires one text input part, so it excludes image schedules.
 - Only `hf_transformers` supports `normalized_nll_per_utf8_byte`. It measures
@@ -48,12 +49,13 @@ Judge collection, evidence and recipient verification have separate contracts;
 the provider still owns the original artifact and answer-capture provenance.
 
 The judge itself can also use a native runtime. The `runtime-provider-judge`
-collection profile supports `hf_transformers` and `llama_cpp` with authenticated
-local artifacts and a pinned, network-disabled runtime. This is a separate
-selection from the providers that generate baseline and subject answers. It does
-not add local judge support to the vision-text or TensorRT-LLM providers. Follow
-the [local judge setup](https://github.com/invarlock/invarlock/blob/main/examples/native-local-judge/README.md) for artifact
-identity, exact prompt bytes, collection bounds and offline recipient replay.
+collection profile supports `hf_transformers`, `llama_cpp` and
+[offline vLLM](../reference/runtime-providers.md#offline-vllm-text) with
+authenticated local artifacts and a pinned, network-disabled runtime.
+Choose the judge separately from the baseline and subject. This does
+not add local judge support to the vision-text or TensorRT-LLM providers.
+See [native local judge collection](../reference/judge-measurements.md#native-local-judge-collection)
+for artifact identity, exact prompt bytes, collection bounds and offline replay.
 
 ## Common provider workflow
 
@@ -104,7 +106,7 @@ First-party provider authorization checks the extracted distribution and
 Using one isolated environment for `PYTHON` and `QUALIFICATION_DRIVER_PYTHON`
 avoids interpreter drift.
 
-All four providers use the repository-root qualification targets. Provider
+The providers use the repository-root qualification targets. Provider
 selection comes from the request; installed discovery checks the provider's
 entry point and required resources.
 

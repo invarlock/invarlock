@@ -133,7 +133,7 @@ class CallerRuntimeResources:
             raise RuntimeResourceResolutionError(
                 f"{role} run mode requires a local artifact"
             )
-        if provider.name == "hf_transformers":
+        if provider.name in ("hf_transformers", "vllm_offline"):
             root = Path(request_root)
             support: Mapping[str, str] = {}
         else:

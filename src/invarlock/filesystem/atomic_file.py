@@ -6,6 +6,7 @@ import ctypes
 import os
 import secrets
 import stat
+from collections.abc import Iterator
 from pathlib import Path
 
 from .atomic_directory import _rename_no_replace
@@ -46,10 +47,15 @@ def _cleanup_stage(parent: int, name: str, stage: int, file_fd: int | None) -> N
 
 
 def write_file_no_replace(
-    path: Path, payload: bytes, *, mode: int = 0o600, create_parents: bool = True
+    path: Path,
+    payload: bytes | Iterator[bytes],
+    *,
+    mode: int = 0o600,
+    create_parents: bool = True,
 ) -> None:
     """Install the completed inode at an absent destination, then check binding.
 
+    A byte iterator must produce a nonempty stream and raise on failure.
     Private staging and descriptor-relative operations protect against unrelated
     writers in the parent directory. The caller must still control processes
     with the same filesystem identity. No existing destination is overwritten.
@@ -99,11 +105,25 @@ def write_file_no_replace(
             )
             # Retain ownership even if stream construction/closure fails.
             with os.fdopen(descriptor, "wb", closefd=False) as handle:
-                handle.write(payload)
+                if isinstance(payload, Iterator):
+                    expected_size = 0
+                    for chunk in payload:
+                        if handle.write(chunk) != len(chunk):
+                            raise OSError("short write to staged file")
+                        expected_size += len(chunk)
+                    if not expected_size:
+                        raise ValueError("empty output stream")
+                else:
+                    expected_size = len(payload)
+                    if handle.write(payload) != expected_size:
+                        raise OSError("short write to staged file")
                 handle.flush()
                 os.fchmod(descriptor, mode)
                 os.fsync(descriptor)
-            expected = _contents_identity(os.fstat(descriptor))
+            staged = os.fstat(descriptor)
+            if staged.st_size != expected_size:
+                raise PathChangedError("staged stream size changed before publication")
+            expected = _contents_identity(staged)
             if (
                 _contents_identity(
                     os.stat("payload", dir_fd=stage, follow_symlinks=False)

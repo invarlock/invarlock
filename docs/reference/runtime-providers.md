@@ -13,8 +13,12 @@
 
 Runtime-provider ABI `1` isolates backend-specific artifact identity and
 execution from the evidence transaction. Hugging Face Transformers is built
-into the core distribution. GGUF through `llama.cpp`, TensorRT-LLM, and Hugging
-Face vision-text are built-in providers with optional backend dependencies.
+into the core distribution. GGUF through `llama.cpp`, TensorRT-LLM, offline
+vLLM and Hugging Face vision-text have optional backend dependencies.
+
+For a workflow plan that sends chat messages to a service, see
+[hosted chat](#hosted-chat-in-workflow-plans). That collector operates
+outside the native provider ABI.
 
 ## Provider protocol
 
@@ -74,11 +78,13 @@ requires text task inputs and answers, so a vision-text capability alone
 does not establish judge compatibility. An explicitly authorized deterministic
 extension derives unit-interval values from those authenticated text facts
 after collection.
-Strict evidence execution further requires a real offline container and
-`batch_size=1`, regardless of a provider's broader capability declaration.
+Strict evidence execution requires a real offline container. Only
+`vllm_offline` with `settings.strict` set to `false` permits a batch
+size above one. That generation setting leaves container isolation in place.
 
 | Shipped provider | Distribution | Artifact | Metric | Declared mode | Strict device |
 | --- | --- | --- | --- | --- | --- |
+| `vllm_offline` | `invarlock` | `hf_snapshot` | `exact_match` | `container` | `cuda` in an authenticated side worker |
 | `hf_transformers` | `invarlock` | `hf_snapshot` | `exact_match`, `normalized_nll_per_utf8_byte` | `in_process` | `cpu` or `cuda`, inside its authenticated side worker |
 | `llama_cpp` | `invarlock` | `gguf` | `exact_match` | `container`, `local_process` | `cpu`; strict evidence uses an authenticated side worker |
 | `tensorrt_llm` | `invarlock` | `tensorrt_llm_engine` | `exact_match` | `container` | `cuda` in an authenticated side worker |
@@ -336,7 +342,7 @@ satisfy this authorization boundary. The interpreter that performs provider
 discovery must contain the matching-version core distribution and the exact
 provider runtime selected for the transaction.
 
-The core provider and three named built-in runtime providers are recognized without
+The listed built-in runtime providers are recognized without
 enabling arbitrary plugins. Other installed entry points are ignored unless
 `INVARLOCK_ALLOW_THIRD_PARTY_PLUGINS` is explicitly enabled. Strict evidence
 execution records that setting and requires it to be false, so enabling
@@ -500,7 +506,7 @@ entry-point metadata come from `CANDIDATE_WHEEL_MANIFEST`, not from
 environment additionally needs Pillow; its Torch and Transformers inference
 dependencies remain in the runtime image.
 
-All four providers use the repository-root targets. Supply
+The providers use the repository-root targets. Supply
 `QUALIFICATION_DEVICE` explicitly. Optional `QUALIFICATION_CPUS`,
 `QUALIFICATION_MEMORY_MIB` and `QUALIFICATION_USER` apply to each worker.
 Keep the image, digest and worker limits fixed across the signed canary,
@@ -595,3 +601,164 @@ A provider is suitable for the strict path only when it:
   the stable facade.
 - [Release verification](release-verification.md) explains package version and
   conformance checks.
+
+## Hosted chat in workflow plans
+
+The [hosted workflow collector](../user-guide/workflow-review.md#plan-a-hosted-deployment-offline)
+uses `hosted_chat` with `chat-completions-v1` on the fixed `openai` and
+`openrouter` endpoints. OpenRouter also accepts the
+[serial function profile](../user-guide/workflow-review.md#use-native-functions-on-openrouter).
+Collection
+requires a separate permit for each hosted side and explicit network
+access. It sends the visible chat history, including simulated tool
+observations, and can incur charges. Preflight estimates input size
+from request bytes plus a declared allowance. Only collection obtains
+service-reported usage. See the [replay limits](contracts.md#hosted-workflow-deployments).
+
+An OpenAI-compatible URL, even on localhost, remains a service. For a
+custom endpoint, use [captured results](../user-guide/hosted-service-requalification.md)
+or the [compatible judge profile](judge-measurements.md#openai-compatible-judge-services)
+for ratings. Offline vLLM loads authenticated local artifacts directly.
+
+## Offline vLLM text
+
+`vllm_offline` accepts local safetensors, greedy text generation and one
+visible CUDA device. It does not supply likelihoods. In the native provider
+ABI, `profile` is the JSON-encoded model object from the
+[workflow plan](contracts.md#workflow-plan-and-review). Match `seed`,
+`batch_size`, `context_length` and `max_output_tokens` to the profile and
+set `timeout_seconds`. Pin the immutable artifact revision, tree, tokenizer,
+chat template, image, candidate wheel, backend version, precision and
+device. The ABI takes pre-rendered prompts. Session collection renders
+chat messages inside the worker.
+
+For a deterministic native pack, pin `anchors.request_digest` in the
+[trust profile](contracts.md#independent-trust-input-profile) when either
+side uses `vllm_offline`. The [workflow review](../user-guide/workflow-review.md#approve-the-inputs)
+uses its own approved plan, inventory and signer.
+
+Workflow preflight checks the worker's artifact, tokenizer, backend, image, wheel
+and precision before accepting rendered counts. Each FP8 weight requires
+one scale tensor. Scale storage defaults to FP32. For a dynamic E4M3
+block checkpoint with BF16 inverse scales, pin `settings.fp8_scale_dtype`
+to `bf16`. The worker checks the inverse scale inventory, positive finite
+values and grid geometry before loading the model. Each BF16 grid can
+contain at most 8,388,608 elements. Declared block dimensions must be
+positive. Per-tensor FP32 scales use a scalar or a one-element vector.
+These storage checks cannot certify a device's execution path.
+
+The vLLM worker requires offline Docker execution and a matching
+`/candidate.sha256` wheel digest in the image. The workflow GPU worker
+uses a private 4 GiB temporary filesystem for compiler caches that load
+shared objects. General scratch space remains non-executable. The compiler
+mount is absent from tokenizer preflight. The model stays read-only and
+network access stays disabled.
+
+The default native ABI side worker uses `python` and places the
+`TRITON_CACHE_DIR` and `TORCHINDUCTOR_CACHE_DIR` caches under
+non-executable `/tmp`. A backend that needs to load compiled
+objects from those paths may fail. Check this route with its own authorized
+canary before relying on it. A CPU tokenizer check cannot establish CUDA
+compatibility, generation repeatability or memory fit.
+
+For strict FP8 execution the worker sets `VLLM_DEEP_GEMM_WARMUP=skip`
+before importing vLLM and checks the effective value. The pinned backend
+must support this setting. A first request can still incur compilation
+latency. Measure time to first admission and the longest request under
+the planned deadline. The worker drains live requests before shutting down the
+in-process vLLM V1 core, which releases distributed process groups.
+
+For non-strict FP8 workflows using `continuous-v1`, set
+`settings.deep_gemm_warmup` to `skip` to request the same preference.
+The worker checks vLLM's effective `VLLM_DEEP_GEMM_WARMUP` during
+preflight and before loading the model. An unavailable or mismatched
+setting fails the check. Omitting the field leaves the non-strict
+policy to the image and backend. This check cannot establish which
+kernels run or how long compilation takes.
+
+Set `settings.memory_fraction` for each deployment and judge separately.
+The worker checks vLLM's effective `gpu_memory_utilization` against the
+plan. This fraction budgets weights, runtime allocations and the KV cache.
+Sampled device memory can exceed this target. With a fixed
+fraction a smaller checkpoint may simply leave more space for cached
+tokens. Check the backend's available cache capacity against the longest
+active prompts plus their output reserves. Allow for block rounding,
+temporary allocations and observed variation. Record the peak during
+loading, long prompts and decoding before selecting a smaller device.
+
+The profile reserves prompt plus output tokens per request. The native
+provider ABI and batch workflows accept 1 to 64 requests within the
+token budget. Strict generation uses one request, eager execution and
+no prefix cache. Only non-strict `continuous-v1` workflows can request
+65 to 512 slots. The [response frame limit](contracts.md#workflow-plan-and-review)
+can reduce the number admitted together. Check cache block rounding
+and per-request recurrent state on the target backend. Repeat controls
+on the same device and image before relying on fresh outputs.
+
+For workflow collection, set `settings.scheduler` to `continuous-v1` to use
+a single vLLM V1 engine across successive requests. It must expose
+`add_request`, `step`, `abort_request`, `has_unfinished_requests` and
+final-only outputs. At generation startup the worker requires an explicit
+null `speculative_config` from the running engine. An unobservable setting
+or an active draft decoder stops the worker before its first request.
+Tokenizer-only preflight cannot establish this runtime property.
+Enabling prefix caching requires `TokensPrompt.cache_salt`.
+The worker salts each session independently per process. Only matching
+prefixes within that session are eligible for reuse. No cache survives a
+restart. Recurrent-state reuse depends on backend and model support.
+The native provider ABI keeps batch execution and requires a repository
+digest. Omit `scheduler`, `engine_step_tokens`, `chunked_prefill`,
+`deep_gemm_warmup`, `batch_invariant` and `token_evidence` there.
+
+At continuous generation startup, the collector offers `admission-v1`
+on the private pipe. If the worker acknowledges it, each request commits
+to both the rendered prompt digest and its reported token count. The
+worker checks both against the frozen token IDs before applying any
+changes in that tick. A mismatch interrupts collection and leaves
+uncommitted admissions unresolved. This avoids a second tokenization
+of an active request on cancellation or timeout.
+
+An older peer keeps the earlier message format. With an older worker,
+the collector checks each aborted count again separately. A repeated
+counting error can survive that check. The signed reply format and replay
+rules are unchanged. The receipt alone does not identify the negotiated
+pipe protocol. Qualify the collector and the worker image together. The
+recipient still relies on worker observations for tokenization and execution.
+
+For continuous workflows, `settings.engine_step_tokens` sets vLLM's
+`max_num_batched_tokens`. The worker checks the effective value at
+engine startup. The admission budget remains `batch_tokens` across all
+active requests. A [separate step limit](../user-guide/workflow-review.md#set-a-separate-engine-step-limit)
+does not guarantee higher throughput.
+
+For steps smaller than `context`, `settings.chunked_prefill: true` requests
+that vLLM process long prompts across multiple steps. Tokenizer preflight
+records the request. At generation startup the worker requires both
+`model_config.is_chunked_prefill_supported` and
+`scheduler_config.enable_chunked_prefill` to be `true`. A missing or
+disabled setting stops collection before the first request. Omitting
+the option leaves the backend's existing scheduling behavior unchanged.
+
+For continuous workflows, `settings.batch_invariant: true` requests
+vLLM's batch invariance mode. Set `cache` and `strict` to `false` in
+that profile. The worker sets `VLLM_BATCH_INVARIANT=1` before importing
+vLLM and checks the effective flag during preflight and again after
+engine startup. A conflicting environment or an unavailable requested
+flag fails the check. A model or device can still lack a compatible
+kernel and fail at startup. Keep that failure with the run.
+
+When requested, the provider receipt records the effective flag. Even
+with isolated session state, different batch shapes can change numerical
+results. [Compare fresh generations](../user-guide/workflow-review.md#test-batch-invariance)
+and report agreement or differences for the cases, device and schedules
+tested. A match cannot guarantee identical future outputs.
+
+For `continuous-v1`, set `settings.token_evidence` to `sha256-v1` to
+record [output token digests and admissions](contracts.md#token-evidence).
+This works with or without `batch_invariant`. The receipt must confirm
+the requested token evidence mode. The worker hashes the IDs it receives
+from the engine before handing the reply to the collector. Re-encoding
+the answer text can give different IDs or omit a stop token.
+
+See the [offline recipe](https://github.com/invarlock/invarlock/tree/main/examples/workflow_review)
+for image preparation and qualification limits.

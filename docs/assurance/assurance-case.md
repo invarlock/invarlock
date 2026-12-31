@@ -78,7 +78,8 @@ verify if it controls those expectations independently.
 1. **Identify the comparison.** Match the baseline and subject artifact
    identities, canonical schedule digest, both runtime digests, expected
    evidence signer and exact policy bytes. Match the normalized-request
-   digest whenever supplied. It is required if either side uses `llama_cpp`.
+   digest whenever supplied. It is required if either side uses `llama_cpp`
+   or `vllm_offline`.
 2. **Authenticate the pack.** Check the signed manifest, file inventory,
    checksums and input bindings. An embedded public key alone cannot
    establish who was authorized to sign.

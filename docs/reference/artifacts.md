@@ -290,9 +290,10 @@ receipt.
 Multiple verifiers can issue separate receipts for the same immutable manifest.
 They can use distinct verifier identities and keys. Each must independently
 supply the expected artifact, schedule, policy, runtime, and evidence-signer
-anchors, plus the normalized-request anchor required for GGUF evidence. The
-policy bytes must match the policy material already bound by the pack; a
-different policy requires a newly evaluated evidence bundle.
+anchors. Include the normalized-request digest if either side uses
+`llama_cpp` or `vllm_offline`. The policy bytes must match the policy
+material already bound by the pack. A different policy requires a newly
+evaluated evidence bundle.
 
 ## Related documentation
 

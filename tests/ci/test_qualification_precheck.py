@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import runpy
 import sys
 from pathlib import Path
 
@@ -155,6 +156,55 @@ def test_qualification_precheck_requires_and_matches_gguf_request_anchor(
         receipt=tmp_path / "matched.json",
     )
     assert result["request_digest"] == _digest("1")
+
+
+@pytest.mark.parametrize("role", ["baseline", "subject"])
+@pytest.mark.parametrize(
+    ("anchor", "error"),
+    [
+        (None, "request digest is required for vllm_offline"),
+        (_digest("2"), "request digest does not match preflight"),
+        (_digest("1"), None),
+    ],
+)
+def test_precheck_cli_requires_a_matching_request_for_either_vllm_role(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    role: str,
+    anchor: str | None,
+    error: str | None,
+) -> None:
+    profile, policy = _trust_profile(tmp_path, request_digest=anchor)
+    receipt = tmp_path / "receipt.json"
+    preflight = _preflight(policy)
+    providers = {"baseline": "hf_transformers", "subject": "hf_transformers"}
+    providers[role] = "vllm_offline"
+    preflight["providers"] = providers
+    monkeypatch.setattr(
+        sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(preflight).encode()))
+    )
+    script = qualification_precheck.__file__
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [script, "--trust-profile", str(profile), "--receipt", str(receipt)],
+    )
+
+    with pytest.raises(SystemExit) as exited:
+        runpy.run_path(script, run_name="__main__")
+    captured = capsys.readouterr()
+    assert not receipt.exists()
+    if error is not None:
+        assert exited.value.code == 2
+        assert captured.out == ""
+        assert error in captured.err
+    else:
+        assert exited.value.code == 0
+        result = json.loads(captured.out)
+        assert result["ok"] is True
+        assert result["request_digest"] == anchor
+        assert result["receipt"] == str(receipt)
 
 
 @pytest.mark.parametrize(

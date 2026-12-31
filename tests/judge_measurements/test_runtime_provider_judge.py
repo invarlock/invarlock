@@ -500,6 +500,20 @@ def test_large_collection_budget_is_allowed_for_incremental_admission() -> None:
     ) == {"max_calls": 22, "max_output_tokens": 22 * 128}
 
 
+def test_runtime_collection_bounded_by_available_sources() -> None:
+    plan = _plan()
+    config = {
+        "profile": RUNTIME_PROVIDER_COLLECTION_PROFILE,
+        "max_calls": 16001,
+        "max_output_tokens": 10**12,
+    }
+    plan["schedule"]["expected_trials"] = 16000
+    assert validate_runtime_provider_collection(config, plan)["max_calls"] == 16001
+    plan["schedule"]["expected_trials"] = 16001
+    with pytest.raises(RuntimeProviderJudgeError, match="1000 bounded sources"):
+        validate_runtime_provider_collection(config, plan)
+
+
 def test_small_outputs_complete_a_64_case_checkpointed_campaign(
     tmp_path: Path,
 ) -> None:
@@ -815,4 +829,100 @@ def test_checkpoint_shards_require_exact_admission_and_canonical_object(
             RuntimeProviderJudgeOptions(checkpoint_directory=checkpoint),
             b"identity",
             batch_count=1,
+        )
+
+
+def test_multiple_trials_per_source_and_cross_shard_replay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan, baseline, subject = _campaign(288)
+    for index, unit in enumerate(plan["sampling"]["case_units"]):
+        unit["unit_id"] = f"scenario-{index // 2}"
+    plan["schedule"].update(repetitions=2, expected_trials=1152)
+    options = RuntimeProviderJudgeOptions(checkpoint_directory=tmp_path / "saved")
+
+    def collect(name, provider):
+        return collect_runtime_provider(
+            plan,
+            provider=provider,
+            spec=_spec(),
+            resources=_resources(tmp_path / name),
+            baseline_run=baseline,
+            subject_run=subject,
+            options=options,
+        )
+
+    measurements = collect("first", _Provider())
+    assert len(measurements["sources"]) == 576
+    assert measurements["completeness"]["completed_trials"] == 1152
+    assert collect("second", _Provider(fail_open=True)) == measurements
+    from invarlock.engine import evaluated_subject_digest
+    from invarlock.judge_measurements.acceptance import verify_judge_evidence
+    from invarlock.judge_measurements.contracts import measurement_plan_digest
+    from invarlock.judge_measurements.evidence import publish_judge_evidence
+    from tests.judge_measurements.support import KEY
+
+    policy = _load("analysis_policy.json")
+    policy.update(plan_sha256=measurement_plan_digest(plan))
+    published = publish_judge_evidence(
+        tmp_path / "export",
+        plan=plan,
+        measurements=measurements,
+        baseline_run=baseline,
+        subject_run=subject,
+        analysis_policy=policy,
+        signing_key=KEY,
+        signer_identity="fixture",
+    )
+    recipient = tmp_path / "expectations.json"
+    recipient.write_bytes(
+        canonical_payload(
+            {
+                "format": "invarlock/judge-measurement-recipient-policy-v1",
+                "decision_scope": "bounded-judge-fixed-benchmark-v1",
+                "intended_subject": evaluated_subject_digest(subject),
+                "required_metric_name": policy["metric_name"],
+                "trusted_signer": {
+                    "identity": "fixture",
+                    "public_key_sha256": "sha256:"
+                    + _sha256(KEY.public_key().public_bytes_raw()),
+                },
+                "bindings": published.envelope["bindings"],
+                "required_decision": "pass",
+            }
+        )
+    )
+    replay = verify_judge_evidence(published.path, recipient_policy_path=recipient)
+    assert replay.verified and replay.replayed and replay.authenticated, replay.errors
+    # Change only the source partition and compare every analysis field except
+    # the digest of the now differently framed measurement.
+    from dataclasses import replace
+    from itertools import batched
+
+    from invarlock.judge_measurements.analysis import (
+        analyze_measurements,
+        decode_analysis_policy,
+    )
+
+    options = RuntimeProviderJudgeOptions(checkpoint_directory=tmp_path / "regrouped")
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            runtime_provider_module, "batched", lambda trials, width: batched(trials, 7)
+        )
+        alternate = collect("alternate", _Provider())
+    assert len(alternate["sources"]) == 165
+    rule = decode_analysis_policy(policy, plan=plan)
+    first, second = (
+        analyze_measurements(
+            plan, data, rule, baseline_run=baseline, subject_run=subject
+        )
+        for data in (measurements, alternate)
+    )
+    assert first.counts.complete_units == 144
+    assert first.measurements_sha256 != second.measurements_sha256
+    assert replace(first, measurements_sha256=second.measurements_sha256) == second
+    measurements["sources"][1] = measurements["sources"][0]
+    with pytest.raises(JudgeMeasurementContractError):
+        validate_measurements(
+            measurements, plan, baseline_run=baseline, subject_run=subject
         )

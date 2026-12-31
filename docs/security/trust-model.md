@@ -36,7 +36,7 @@ fingerprints of these keys independently before relying on their signatures.
 | $d_{\mathcal S}$ | Canonical schedule digest |
 | $R_B$, $R_S$ | Baseline and subject runtime digests |
 | $\operatorname{fp}(K_E)$ | Evidence signer fingerprint |
-| $d_{\mathcal Q}$ | Normalized-request digest, required for either `llama_cpp` side and optional otherwise |
+| $d_{\mathcal Q}$ | Normalized-request digest, required when either side uses `llama_cpp` or `vllm_offline` and optional otherwise |
 
 The following tuple contains the required inputs before any request anchor.
 
@@ -96,7 +96,7 @@ what the submitter claimed about the image.
 | Subject content digest for an attestation | Recipient's artifact bytes or approved digest | The statement names the recipient's exact derived artifact. |
 | Canonical schedule digest | Approved schedule record | The ordered cases and expected outputs agree with the approved schedule. |
 | Both runtime digests | Pinned build or image records | Each side declares the expected image. |
-| Normalized-request digest | Approved deployment request or release configuration | The canonical request agrees, including bound GGUF controls when present. |
+| Normalized-request digest | Approved deployment request or release configuration | The canonical request agrees, including any bound GGUF or offline vLLM settings. |
 | Verifier identity and fingerprint | Independent verifier registry | The expected verifier key signed the receipt. |
 | Envelope signer identity and fingerprint | Recipient's envelope signer registry | The expected transport key signed the envelope. |
 | Native trust-profile digest | Canonical digest of the approved `invarlock/trust-inputs-v1` profile | The receipt names the approved profile. Check its referenced inputs separately. |
@@ -268,7 +268,7 @@ policy verdict and overall decision.
 | Native receipt | Request binding |
 | --- | --- |
 | v1 | Issued without a normalized-request anchor. |
-| v2 | Includes the normalized-request digest. The reader must supply it independently. Required for any `llama_cpp` side. |
+| v2 | Includes the normalized-request digest. The reader must supply it independently. Required when either side uses `llama_cpp` or `vllm_offline`. |
 
 Archive the pack and receipt together without changing the signed inventory.
 

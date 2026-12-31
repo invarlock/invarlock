@@ -581,6 +581,8 @@ def _runtime_binding_errors(
             schedule_sha256=schedule_sha256,
             policy_digest=independent.policy_digest,
         )
+    if "vllm_offline" in provider_names and independent.request_digest is None:
+        yield "independent request anchor is required for vllm_offline evidence"
     if "llama_cpp" in provider_names and independent.request_digest is None:
         yield "independent request anchor is required for llama_cpp evidence"
 
