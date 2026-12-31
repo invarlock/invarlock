@@ -238,10 +238,11 @@ successful upload are separate events.
 
 Before tagging, compare the wheel and source descriptions and render their
 exact Markdown with the pinned PyPI renderer. The check requires one image
-for each of `invarlock-logo.svg`, `quickstart-report.png`, `workflow-review.gif`,
-`mistral-review.gif` and `evaluation-verification-flow.svg`, with URLs
-pinned to the candidate tag. Rendering cannot establish that the remote
-images will load after publication.
+for each of `invarlock-logo.svg`, `quickstart-report.png`, `workflow-review.gif`
+and `evaluation-verification-flow.svg`. Only the workflow demo is embedded
+as a GIF. The check also requires links to both MP4 videos and the Mistral
+evidence. These images and links must use the candidate tag. Check the
+live destinations after publication.
 
 The release workflow invokes the documentation publisher only after
 production publication and the installed-wheel check succeed. It builds

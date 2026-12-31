@@ -95,49 +95,16 @@ check. The owner still decides whether to release.
 
 <a id="inspect-real-retained-examples"></a>
 <a id="worked-example"></a>
+<a id="mistral-example"></a>
 
-## Mistral example
+## Mistral case study
 
-**Four extra matches hid nine losses.** In a separate [Mistral comparison](https://github.com/invarlock/invarlock/blob/v0.19.0/examples/hosted-service/references/mistral-7b-http/README.md),
-exact matches rose from 20 to 24 across 400 cases. The scorer compared the
-first field of each answer literally. In 11 of the 13 gains, only trailing
-punctuation changed.
+**Four more matches hid nine losses.** Across 400 cases, Mistral 7B Instruct
+scored 24 exact matches, up from 20 for the base model. The scorer checked
+the first word of each reply. In [11 of the 13 gains](https://github.com/invarlock/invarlock/blob/v0.19.0/examples/client-review/README.md#look-past-the-average),
+only trailing punctuation changed.
 
-<details>
-<summary>Mistral review · 12 seconds</summary>
-
-<p align="center">
-  <img
-    src="https://raw.githubusercontent.com/invarlock/invarlock/v0.19.0/docs/assets/mistral-review.gif"
-    alt="The reviewer inspects 11 punctuation-only gains, including a dropped period after ultrasound, then seven losses where the word changed, including bird to window."
-    width="520"
-  />
-</p>
-
-</details>
-
-[Mistral video (MP4)](https://github.com/invarlock/invarlock/blob/v0.19.0/docs/assets/mistral-review.mp4?raw=true) · [Inspect cases](https://github.com/invarlock/invarlock/blob/v0.19.0/examples/client-review/README.md#look-past-the-average)
-
-The comparison met its regression limit, but the policy set no minimum accuracy.
-In the worked review, the release manager accepted the rehearsal and declined
-deployment.
-
-<details>
-<summary>Rebuild the review offline</summary>
-
-Use the checkout that contains this example. Start in `examples/`.
-
-```bash
-cd client-review
-python build.py \
-  --output ../../output/demo
-```
-
-Open `output/demo/index.html` from the repository root.
-Under **Service handover**, choose
-**Changed answers** to inspect the cases or **Release decision** for the rationale.
-
-</details>
+[Video (MP4)](https://github.com/invarlock/invarlock/blob/v0.19.0/docs/assets/mistral-review.mp4?raw=true) · [View evidence](https://github.com/invarlock/invarlock/blob/v0.19.0/examples/hosted-service/references/mistral-7b-http/README.md)
 
 <a id="what-can-you-use-it-for"></a>
 <a id="keep-your-evaluator-or-run-the-comparison-here"></a>

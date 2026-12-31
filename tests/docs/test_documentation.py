@@ -229,7 +229,7 @@ def test_readme_leads_with_a_runnable_workflow_and_scoped_capabilities() -> None
     intro, quickstart = readme.split("## Quickstart", 1)
     quickstart, preview = quickstart.split("## Read the report", 1)
     preview, rest = preview.split("## Compare workflows", 1)
-    comparison, rest = rest.split("## Mistral example", 1)
+    comparison, rest = rest.split("## Mistral case study", 1)
     worked, workflows = rest.split("## Choose a workflow", 1)
     assert "git clone" in quickstart and "cd invarlock" in quickstart
     assert "python -m pip install ." in quickstart
@@ -245,18 +245,25 @@ def test_readme_leads_with_a_runnable_workflow_and_scoped_capabilities() -> None
     assert "verification.receipt.json" in preview and "evidence.html" in preview
     assert "Mistral" not in intro + quickstart + preview
     assert "[12-second demo](#compare-workflows)" in intro
-    assert 'id="worked-example"' in comparison  # Keep links to the original example.
-    assert "Mistral" in worked and "**Release decision**" in worked
-    assert "cd client-review\npython build.py" in worked
+    for anchor in (
+        "worked-example",
+        "inspect-real-retained-examples",
+        "mistral-example",
+    ):
+        assert f'id="{anchor}"' in comparison
     assert "docs/user-guide/workflow-review.md#try-a-small-review" in comparison
     assert "--reject" in comparison
     assert 'media="(prefers-reduced-motion: reduce)"' in comparison
     assert 'srcset="docs/assets/workflow-review.png"' in comparison
-    for section, name in [(comparison, "workflow"), (worked, "mistral")]:
-        demo = section.split("<details>", 1)[1].split("</details>", 1)[0]
-        assert "12 seconds" in demo
-        assert f'src="docs/assets/{name}-review.gif"' in demo
-        assert f"docs/assets/{name}-review.mp4?raw=true" in section
+    demo = comparison.split("<details>", 1)[1].split("</details>", 1)[0]
+    assert "12 seconds" in demo
+    assert 'src="docs/assets/workflow-review.gif"' in demo
+    assert "docs/assets/workflow-review.mp4?raw=true" in comparison
+    assert "mistral-review.gif" not in readme
+    assert "<details>" not in worked and "<img" not in worked
+    assert "](docs/assets/mistral-review.mp4?raw=true)" in worked
+    assert "](examples/hosted-service/references/mistral-7b-http/README.md)" in worked
+    assert "](examples/client-review/README.md#look-past-the-average)" in worked
     assert (
         "docs/user-guide/captured-results.md#use-the-three-built-in-scorers"
         in workflows

@@ -436,8 +436,9 @@ A pre-release build targets its future release tag; publish only after that tag
 contains the linked files. The CI badge continues to describe the main branch.
 
 Validate built wheel and source-distribution descriptions as well as rendering
-with `readme-renderer[md]`. Check the logo, quickstart report, both review GIFs
-and workflow diagram at desktop and phone widths. Check both MP4 links.
+with `readme-renderer[md]`. Check the logo, quickstart report, workflow demo
+and workflow diagram at desktop and phone widths. Open both MP4 links and
+follow the links to the Mistral case breakdown and retained evidence.
 For the synthetic demo, add `--reject` to the generator command in the
 [small review](docs/user-guide/workflow-review.md#try-a-small-review).
 Compare the ticket and tool results with the signed observations.

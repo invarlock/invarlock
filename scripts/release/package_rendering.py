@@ -1,4 +1,4 @@
-"""Render built package descriptions and check their public image elements."""
+"""Render built package descriptions and check their public images and links."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from email import policy
 from email.parser import BytesParser
 from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urlsplit
 
 try:
     from scripts.release.first_party_distribution_validation import _artifact_pair
@@ -64,14 +65,17 @@ def _description(raw: bytes, spec: DistributionValidationSpec) -> str:
     return description
 
 
-class _Images(HTMLParser):
+class _ReadmeElements(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
-        self.sources: list[str | None] = []
+        self.sources: list[str] = []
+        self.links: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag == "img":
-            self.sources.append(dict(attrs).get("src"))
+            self.sources.append(dict(attrs).get("src") or "")
+        elif tag == "a":
+            self.links.append(dict(attrs).get("href") or "")
 
 
 def _render(description: str, spec: DistributionValidationSpec) -> str:
@@ -87,22 +91,38 @@ def _render(description: str, spec: DistributionValidationSpec) -> str:
             "Markdown rendering failed; install readme-renderer[md]==45.0"
         )
     if spec.distribution_name == "invarlock":
-        images = _Images()
-        images.feed(rendered)
+        elements = _ReadmeElements()
+        elements.feed(rendered)
         for filename in (
             "invarlock-logo.svg",
             "quickstart-report.png",
             "workflow-review.gif",
-            "mistral-review.gif",
             "evaluation-verification-flow.svg",
         ):
             expected = (
                 "https://raw.githubusercontent.com/invarlock/invarlock/"
                 f"v{spec.version}/docs/assets/{filename}"
             )
-            if images.sources.count(expected) != 1:
+            if elements.sources.count(expected) != 1:
                 raise ReleasePreflightError(
                     f"rendered core description needs one image: {expected}"
+                )
+        if (
+            sum(urlsplit(src).path.lower().endswith(".gif") for src in elements.sources)
+            > 1
+        ):
+            raise ReleasePreflightError("rendered core description allows only one GIF")
+        for target in (
+            "docs/assets/workflow-review.mp4?raw=true",
+            "docs/assets/mistral-review.mp4?raw=true",
+            "examples/hosted-service/references/mistral-7b-http/README.md",
+        ):
+            link = (
+                f"https://github.com/invarlock/invarlock/blob/v{spec.version}/{target}"
+            )
+            if link not in elements.links:
+                raise ReleasePreflightError(
+                    f"rendered core description needs a link to {link}"
                 )
     return rendered
 
