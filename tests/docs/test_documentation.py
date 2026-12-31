@@ -183,12 +183,28 @@ def test_readme_logo_preserves_dark_source_and_light_fallback() -> None:
     start = rendered.index("<picture>")
     end = rendered.index("</picture>", start) + len("</picture>")
     picture = ElementTree.fromstring(rendered[start:end])
-    assert [node.tag for node in picture] == ["source", "img"]
-    source, fallback = picture
-    assert source.get("media") == "(prefers-color-scheme: dark)"
-    assert source.get("srcset") == "docs/assets/invarlock-logo-dark.svg"
-    assert fallback.get("src") == "docs/assets/invarlock-logo.svg"
+    assert [node.tag for node in picture] == ["source", "source", "img"]
+    dark, light, fallback = picture
+    assert dark.get("media") == "(prefers-color-scheme: dark)"
+    assert dark.get("srcset") == "docs/assets/invarlock-logo-dark.svg"
+    assert light.get("media") == "(prefers-color-scheme: light)"
+    assert (
+        light.get("srcset") == fallback.get("src") == "docs/assets/invarlock-logo.svg"
+    )
     assert fallback.get("alt") == "InvarLock"
+
+
+def test_readme_ci_badge_tracks_main_pushes() -> None:
+    workflow = "ci.yml"
+    assert (REPO_ROOT / ".github/workflows" / workflow).is_file()
+    url = f"https://github.com/invarlock/invarlock/actions/workflows/{workflow}"
+    images = [
+        ElementTree.fromstring(tag)
+        for tag in re.findall(r'<img alt="CI" [^>]+/>', _read("README.md"))
+    ]
+    assert [image.get("src") for image in images] == [
+        f"{url}/badge.svg?branch=main&event=push"
+    ]
 
 
 def test_readme_links_to_the_schema_valid_public_request() -> None:
@@ -698,6 +714,35 @@ def test_released_quickstarts_match_installed_version_without_branch_fallback() 
     assert "archive/refs/heads/" not in text
     assert "invarlock==0.15.0" not in text
     assert "local build" in text.lower()
+
+
+def test_judge_collection_guides_list_the_pinned_http_clients() -> None:
+    project = tomllib.loads(_read("pyproject.toml"))["project"]
+    extra = project["optional-dependencies"]["judge"]
+    clients = [pin for pin in extra if pin.startswith(("httpx==", "httpx2=="))]
+    assert len(clients) == 2
+    for path in (
+        "docs/reference/judge-measurements.md",
+        "examples/judge-measurements/README.md",
+        "examples/judge-measurements/collection.md",
+        "examples/native-judge/README.md",
+    ):
+        guide = _read(path)
+        for pin in clients:
+            assert f"`{pin}`" in guide, (path, pin)
+
+
+def test_native_judge_starter_links_to_request_and_recipient_sections() -> None:
+    guide = _read("examples/native-judge/README.md")
+    reference = "docs/reference/judge-measurements.md"
+    url = f"https://github.com/invarlock/invarlock/blob/main/{reference}"
+    for section in (
+        "Frozen-answer requests and preflight",
+        "Replay, authentication and acceptance",
+    ):
+        assert f"## {section}\n" in _read(reference)
+        fragment = section.lower().replace(",", "").replace(" ", "-")
+        assert f"]({url}#{fragment})" in guide
 
 
 def test_captured_guide_describes_the_actual_trust_and_json_cutover() -> None:

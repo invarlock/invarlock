@@ -60,6 +60,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep the README logo legible when a viewer displays the other theme's
+  image. Show the CI result for pushes to `main` directly from GitHub Actions.
+- Correct the native judge starter's request and verification links and
+  list both HTTP clients checked during live collection preflight.
 - Reject conflicting successful ratings and explicit refusals when
   checking compatible hosted judge responses.
 

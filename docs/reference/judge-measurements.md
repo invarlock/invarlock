@@ -329,12 +329,16 @@ inspected without editing the import example.
 The core `invarlock.judge_measurements` module exposes
 `collect_configured` for installed execution and a lower-level `collect` API for
 callers that construct their own Inspect model. Both use the same admitted-call
-checkpoint. Installed live collection requires exactly Inspect `0.3.263`,
-OpenAI `3.13.0`, Anthropic `1.6.0`, Google Gen AI `2.24.0`, and
-`httpx==0.28.1` and `httpx2==2.12.0`. It supports pinned Inspect integrations for `openai/`,
-`anthropic/`, `google/`, and `openrouter/` graders with one attempt per trial,
-zero collector retries, no tools or Inspect result cache, and no inherited model
-settings.
+checkpoint.
+
+For live collection, the `judge` extra pins Inspect `0.3.263`,
+`httpx==0.28.1` and `httpx2==2.12.0`. It supplies OpenAI `3.13.0`,
+Anthropic `1.6.0` and Google Gen AI `2.24.0`. Preflight checks Inspect, both
+HTTP clients and the SDK selected by the grader prefix. Supported prefixes
+are `openai/`, `anthropic/`, `google/` and `openrouter/`. The collector makes
+one attempt per trial with no retries, tools, Inspect result cache or
+inherited model settings.
+
 If a provider returns after `request_timeout_seconds`, Inspect collection
 records an ambiguous timeout even when the response contains a rating. An
 admitted call without a retained result is also ambiguous. Neither case is

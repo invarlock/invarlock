@@ -4,6 +4,10 @@
       media="(prefers-color-scheme: dark)"
       srcset="docs/assets/invarlock-logo-dark.svg"
     />
+    <source
+      media="(prefers-color-scheme: light)"
+      srcset="docs/assets/invarlock-logo.svg"
+    />
     <img
       src="docs/assets/invarlock-logo.svg"
       alt="InvarLock"
@@ -15,7 +19,7 @@
 <p align="center"><strong>Test model changes. Verify results offline.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/invarlock/invarlock/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/invarlock/invarlock/ci.yml?branch=main&label=CI&logo=github&labelColor=18150f" /></a>
+  <a href="https://github.com/invarlock/invarlock/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush"><img alt="CI" src="https://github.com/invarlock/invarlock/actions/workflows/ci.yml/badge.svg?branch=main&amp;event=push" /></a>
   <a href="https://pypi.org/project/invarlock/"><img alt="PyPI" src="https://img.shields.io/pypi/v/invarlock?label=PyPI&logo=pypi&labelColor=18150f&color=1f3a7a" /></a>
   <a href="https://www.python.org/downloads/release/python-3120/"><img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-1f3a7a?logo=python&logoColor=f4efe3&labelColor=18150f" /></a>
 </p>

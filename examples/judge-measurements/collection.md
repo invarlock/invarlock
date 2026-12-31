@@ -5,13 +5,13 @@ The core `invarlock.judge_measurements` module collects bounded text judgments t
 expanded-event projection into
 `judge-measurements-v1`. It does not import arbitrary Inspect `.eval` archives.
 
-Installed live collection requires exactly Inspect `0.3.263`, OpenAI `3.13.0`,
-Anthropic `1.6.0`, Google Gen AI `2.24.0`, `httpx==0.28.1`, and
-`httpx2==2.12.0`; retained exports
-from Inspect `0.3.254` also remain replayable offline. The projection requires
-one epoch and an explicit grader, and retains all scheduled slots. Missing attempts remain
-incomplete. SDK retries, cache reuse, tools, unrecorded generation settings,
-extra request headers and arbitrary request bodies are rejected.
+The `judge` extra pins Inspect `0.3.263`, `httpx==0.28.1` and `httpx2==2.12.0`.
+It supplies OpenAI `3.13.0`, Anthropic `1.6.0` and Google Gen AI `2.24.0` for
+live collection. Retained exports from Inspect `0.3.254` remain replayable
+offline. The projection requires one epoch and an explicit grader. It retains
+all scheduled slots. Missing attempts remain incomplete. The collector
+rejects SDK retries, cache reuse, tools, unrecorded generation settings,
+extra request headers and arbitrary request bodies.
 
 Live collection supports pinned Inspect providers selected by `openai/`,
 `anthropic/`, `google/`, or `openrouter/` grader prefixes. The collector fixes
