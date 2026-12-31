@@ -145,6 +145,11 @@ Both retain the selected exact-match scorer. See the evaluator READMEs
 for the supported paths. Do not assume unrelated tasks or metrics work
 without their upstream dependencies.
 
+The CPU and CUDA 12.9 locks for both images require `pyarrow>=26.0.1`
+for [the upstream decoder fix](https://github.com/advisories/GHSA-9v8h-qqgm-4m35).
+Rebuild each affected image and use its new digest for subsequent runs.
+Keep the original image and dependency identities with retained evidence.
+
 The Evals lock is resolved from the wheel prepared by
 `scripts/security/build_restricted_openai_evals_wheel.py bootstrap`.
 The local HF completion adapter works without LangChain. The builder

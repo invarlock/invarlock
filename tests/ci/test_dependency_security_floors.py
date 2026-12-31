@@ -36,6 +36,18 @@ def test_maintained_dependency_locks_meet_security_floor(name, minimum):
     assert not stale, stale
 
 
+@pytest.mark.parametrize("profile", ["lm-evaluation-harness", "openai-evals-runtime"])
+@pytest.mark.parametrize("suffix", ["", "-cu129"])
+def test_evaluator_images_pin_patched_pyarrow(profile, suffix):
+    # PyArrow belongs to the evaluator overlays, outside the core uv lock.
+    path = ROOT / "requirements/workflows" / f"{profile}-py312{suffix}.txt"
+    versions = re.findall(r"(?m)^pyarrow==([^\s]+)", path.read_text())
+    assert len(versions) == 1
+    assert Version(versions[0]) >= Version("26.0.1")
+    constraints = (ROOT / "requirements/security-constraints.in").read_text()
+    assert "pyarrow>=26.0.1" in constraints.splitlines()
+
+
 def test_resolution_constraints_preserve_security_floors():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())
     expected = {f"{name}>={version}" for name, version in FLOORS.items()}
