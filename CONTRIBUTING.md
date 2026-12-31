@@ -60,6 +60,10 @@ wheel for your platform in [`runtime/wheels`](runtime/wheels/README.md). Keep `u
 `PATH` for lock, distribution and dependency checks. Maintainer tools use
 dependency groups. Published extras contain only optional product features.
 
+The offline documentation tests run `openssl genpkey` for Ed25519 keys.
+On macOS, check `openssl version` in the test shell. If it selects a
+LibreSSL build without Ed25519 support, put OpenSSL 3 first on `PATH`.
+
 For workflow changes, install ShellCheck and the same `actionlint` version as
 CI. With Go installed, run the following command and add Go's binary directory
 to `PATH`.
@@ -432,9 +436,13 @@ A pre-release build targets its future release tag; publish only after that tag
 contains the linked files. The CI badge continues to describe the main branch.
 
 Validate built wheel and source-distribution descriptions as well as rendering
-with `readme-renderer[md]`. Check that all four images render at desktop
-and phone widths. Inspect the logo, quickstart report, Mistral review GIF
-and workflow diagram. When the report changes, rerun the root quickstart
+with `readme-renderer[md]`. Check the logo, quickstart report, workflow demo
+and workflow diagram at desktop and phone widths. Open both MP4 links and
+follow the links to the Mistral case breakdown and retained evidence.
+For the synthetic demo, add `--reject` to the generator command in the
+[small review](docs/user-guide/workflow-review.md#try-a-small-review).
+Compare the ticket and tool results with the signed observations.
+When the quickstart report changes, rerun the root quickstart
 and capture the opening of `evidence.html` for
 `docs/assets/quickstart-report.png`. Keep the sample results and alt text in
 sync. See [release verification](docs/reference/release-verification.md) for

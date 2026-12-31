@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-31
+
 ### Added
 
 - Optionally accelerate canonical JSON encoding with a separately built
@@ -30,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Run the opt-in [offline vLLM provider](docs/reference/runtime-providers.md)
   with pinned local artifacts and bounded scheduling. Continuous workflows
   support session isolation, targeted cancellation and token-aware admission.
+  For native evidence with this provider on either side, supply the
+  independently approved request digest when verifying the pack.
   Check repeatability on the target deployment before relying on it.
 - Collect bounded groups of local judge trials while preserving individual
   trial identities, coverage checks and evidence limits.
@@ -38,9 +42,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Inspect paired changes, critical cases, missing grades and uncertainty
   in JSON or HTML. Reassess saved observations under a separate policy
   when they support it. The original result stays intact.
+- Replay [signed verifier receipts](examples/workflow_review/README.md#replay-independent-receipts)
+  in parallel on a CPU. The batch returns results in manifest order and
+  withholds the summary if a receipt fails verification.
 - Compare signed schedules against independent requirements with
   `invarlock verify --workflow-run`. Verification, policy outcomes and
   release decisions remain separate.
+- See a tool workflow pass and a critical intake check fail in the
+  [12-second synthetic review](README.md#compare-workflows).
 
 ### Changed
 
@@ -53,6 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep the README logo legible when a viewer displays the other theme's
+  image. Show the CI result for pushes to `main` directly from GitHub Actions.
+- Correct the native judge starter's request and verification links and
+  list both HTTP clients checked during live collection preflight.
 - Reject conflicting successful ratings and explicit refusals when
   checking compatible hosted judge responses.
 
@@ -62,7 +75,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pin PyArrow 26.0.1 in the CPU and CUDA evaluator image locks for
   [the upstream decoder fix](https://github.com/advisories/GHSA-9v8h-qqgm-4m35).
   Rebuild the LM Evaluation Harness and OpenAI Evals images to apply it.
-- Update the maintained Transformers, Docutils and Promptfoo dependency locks.
+- Update the maintained Transformers and Docutils dependency locks.
+- Pin `ws` 8.23.4 and update the file matching, FTP, XML and version
+  parsing dependencies in the Promptfoo capture check. The check keeps
+  Promptfoo 0.121.19 and the existing signed examples.
 - Omit ImageMath from the temporary Pillow wheels used in repository checks
   and the vision-text and Evals images. The public `vision-text` extra still
   resolves upstream Pillow. [Issue #469](https://github.com/invarlock/invarlock/issues/469)

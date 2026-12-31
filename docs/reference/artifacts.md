@@ -21,7 +21,7 @@ The checksum list covers 22 payload files. The manifest binds that list
 and the payload references. The signature authenticates the manifest.
 Each optional observation adds one payload and one checksum entry.
 
-[![Six input identities, fifteen evidence files and one paired-record file form the required payload. The verifier signs a separate receipt.](../assets/reference-evidence-dependency.svg)](../assets/reference-evidence-dependency.svg)
+[![Six input identities, fifteen evidence files and one paired-record file form the required payload. For llama.cpp or offline vLLM the verifier must supply the approved request digest. The verifier signs a separate receipt.](../assets/reference-evidence-dependency.svg)](../assets/reference-evidence-dependency.svg)
 
 ## Directory layout
 

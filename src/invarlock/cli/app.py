@@ -8,7 +8,6 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import click
 import typer
 from typer.core import TyperOption
 
@@ -268,7 +267,10 @@ def _root(
 class EvaluateCommand(WorkflowCommand):
     """Reject ambiguous service authorization before dispatch."""
 
-    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+    def parse_args(self, ctx: object, args: list[str]) -> list[str]:
+        # Typer can supply its own Context instead of the installed Click type.
+        if not isinstance(ctx, self.context_class):
+            raise TypeError("Expected the command's parser context.")
         # Let Typer handle help and syntax first. Its parser consumes args,
         # collapses repeated scalars and can take a flag as a path value.
         raw = args[: args.index("--")] if "--" in args else args.copy()

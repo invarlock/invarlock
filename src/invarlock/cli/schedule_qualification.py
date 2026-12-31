@@ -23,7 +23,10 @@ def _rejection(message: str, json_out: bool) -> typer.Exit:
 class VerifyCommand(WorkflowCommand):
     """Keep malformed schedule arguments on the verification error channel."""
 
-    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+    def parse_args(self, ctx: object, args: list[str]) -> list[str]:
+        # Typer can supply its own Context instead of the installed Click type.
+        if not isinstance(ctx, self.context_class):
+            raise TypeError("Expected the command's parser context.")
         # Click consumes the argument list even if parsing fails.
         schedule = any(a.partition("=")[0] == "--workflow-run" for a in args)
         json_out = "--json" in args

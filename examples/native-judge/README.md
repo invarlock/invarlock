@@ -47,13 +47,14 @@ install from the same repository root with
 `python -m pip install '.[judge]'`.
 Offline judge import, verification and reporting need only the core package.
 
-Installed collection requires exactly Inspect `0.3.263`, OpenAI `3.13.0`,
-Anthropic `1.6.0`, Google Gen AI `2.24.0`, and `httpx==0.28.1`, supplied by the
-extra. The grader prefix selects the official OpenAI, Anthropic, Google, or
-OpenRouter endpoint; provider base-URL overrides are rejected. The starter
-explicitly selects temperature `1` and reasoning effort `none` for
-`openai/gpt-5.6-sol`. Keep those controls consistent with the approved plan and
-collection configuration.
+The `judge` extra pins Inspect `0.3.263`, `httpx==0.28.1` and `httpx2==2.12.0`.
+It also pins the provider SDKs for OpenAI `3.13.0`, Anthropic `1.6.0` and
+Google Gen AI `2.24.0`. Preflight checks both HTTP clients, Inspect and the
+SDK for the selected provider. The grader prefix selects the official
+OpenAI, Anthropic, Google or OpenRouter endpoint. The collector rejects
+provider base-URL overrides. The starter explicitly selects temperature
+`1` and reasoning effort `none` for `openai/gpt-5.6-sol`. Keep these settings
+consistent with the approved plan and collection configuration.
 
 Copy this directory to a private workspace. Replace the baseline and subject
 artifact identities, immutable revisions, checkpoint and tokenizer digests in
@@ -151,6 +152,8 @@ route accepts explicit text projections and can import retained measurements
 through `comparison.judge.measurements` without the collector or credentials.
 Already finalized plans and frozen runs use the separate v3 `judge_import` or
 `judge_collect` request. These captured-answer routes authenticate the retained
-records and judge replay; they do not claim native runtime provenance. See the
-[judge reference](https://invarlock.github.io/invarlock/reference/judge-measurements/) for the
-request and recipient trust contracts.
+records and judge replay. They do not establish native runtime provenance.
+See the
+[frozen-answer request guide](https://github.com/invarlock/invarlock/blob/main/docs/reference/judge-measurements.md#frozen-answer-requests-and-preflight)
+and the
+[recipient verification requirements](https://github.com/invarlock/invarlock/blob/main/docs/reference/judge-measurements.md#replay-authentication-and-acceptance).

@@ -4,6 +4,10 @@
       media="(prefers-color-scheme: dark)"
       srcset="docs/assets/invarlock-logo-dark.svg"
     />
+    <source
+      media="(prefers-color-scheme: light)"
+      srcset="docs/assets/invarlock-logo.svg"
+    />
     <img
       src="docs/assets/invarlock-logo.svg"
       alt="InvarLock"
@@ -15,7 +19,7 @@
 <p align="center"><strong>Test model changes. Verify results offline.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/invarlock/invarlock/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/invarlock/invarlock/ci.yml?branch=main&label=CI&logo=github&labelColor=18150f" /></a>
+  <a href="https://github.com/invarlock/invarlock/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush"><img alt="CI" src="https://github.com/invarlock/invarlock/actions/workflows/ci.yml/badge.svg?branch=main&amp;event=push" /></a>
   <a href="https://pypi.org/project/invarlock/"><img alt="PyPI" src="https://img.shields.io/pypi/v/invarlock?label=PyPI&logo=pypi&labelColor=18150f&color=1f3a7a" /></a>
   <a href="https://www.python.org/downloads/release/python-3120/"><img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-1f3a7a?logo=python&logoColor=f4efe3&labelColor=18150f" /></a>
 </p>
@@ -23,7 +27,7 @@
 Compare a model, prompt or runtime change with a baseline on the same cases.
 Share signed results so reviewers can check for regressions without API keys or another model run.
 
-[Report preview](#read-the-report) · [12-second demo](#worked-example) · [Docs](docs/README.md)
+[Report preview](#read-the-report) · [12-second demo](#compare-workflows) · [Docs](docs/README.md)
 
 ## Quickstart
 
@@ -73,50 +77,50 @@ Keep `verification.receipt.json` as the signed record. The HTML report does
 not read the receipt. The demo uses a one-time verifier key. To repeat the
 check, add `--output another-check` with a fresh directory name.
 
-<a id="inspect-real-retained-examples"></a>
+## Compare workflows
 
-## Worked example
-
-**Four extra matches hid nine losses.** In a separate [Mistral comparison](examples/hosted-service/references/mistral-7b-http/README.md),
-exact matches rose from 20 to 24 across 400 cases. The scorer compared the
-first field of each answer literally. In 11 of the 13 gains, only trailing
-punctuation changed.
+**Tool actions passed. Ticket intake regressed.** In this synthetic review,
+the candidate made an extra permitted read and still wrote the right value
+in both tool variants. For ticket `1001`, it returned `{}` instead of the
+three required fields.
 
 <details>
 <summary>Watch the review · 12 seconds</summary>
 
 <p align="center">
-  <img
-    src="docs/assets/mistral-review.gif"
-    alt="The reviewer inspects 11 punctuation-only gains, including a dropped period after ultrasound, then seven losses where the word changed, including bird to window."
-    width="520"
-  />
+  <picture>
+    <source
+      media="(prefers-reduced-motion: reduce)"
+      srcset="docs/assets/workflow-review.png"
+    />
+    <img
+      src="docs/assets/workflow-review.gif"
+      alt="Synthetic review. Each version passed two of two tool variants. Intake fell from two passes to one. The evidence verified, the policy flagged a regression and the owner's decision is pending."
+      width="520"
+    />
+  </picture>
 </p>
 
 </details>
 
-[Download the video (MP4)](docs/assets/mistral-review.mp4?raw=true) · [Inspect the cases](examples/client-review/README.md#look-past-the-average)
+[Workflow video (MP4)](docs/assets/workflow-review.mp4?raw=true) · [Run offline](docs/user-guide/workflow-review.md#try-a-small-review)
 
-The comparison met its regression limit, but the policy set no minimum accuracy.
-In the worked review, the release manager accepted the rehearsal and declined
-deployment.
+Add `--reject` to the generator command to reproduce the empty ticket.
+The signed evidence verifies even though the candidate failed a required
+check. The owner still decides whether to release.
 
-<details>
-<summary>Rebuild the review offline</summary>
+<a id="inspect-real-retained-examples"></a>
+<a id="worked-example"></a>
+<a id="mistral-example"></a>
 
-Use the checkout that contains this example. Start in `examples/`.
+## Mistral case study
 
-```bash
-cd client-review
-python build.py \
-  --output ../../output/demo
-```
+**Four more matches hid nine losses.** Across 400 cases, Mistral 7B Instruct
+scored 24 exact matches, up from 20 for the base model. The scorer checked
+the first word of each reply. In [11 of the 13 gains](examples/client-review/README.md#look-past-the-average),
+only trailing punctuation changed.
 
-Open `output/demo/index.html` from the repository root.
-Under **Service handover**, choose
-**Changed answers** to inspect the cases or **Release decision** for the rationale.
-
-</details>
+[Video (MP4)](docs/assets/mistral-review.mp4?raw=true) · [View evidence](examples/hosted-service/references/mistral-7b-http/README.md)
 
 <a id="what-can-you-use-it-for"></a>
 <a id="keep-your-evaluator-or-run-the-comparison-here"></a>
@@ -129,6 +133,9 @@ Under **Service handover**, choose
 - **I need a comparison.** [Test two versions](docs/user-guide/change-scenarios.md)
   or [capture fresh hosted responses](docs/user-guide/hosted-service-requalification.md).
   Verifying old evidence does not measure the service again.
+- **I need to compare several workflows.** [Try a small offline review](docs/user-guide/workflow-review.md#try-a-small-review).
+  Check structured answers and tool actions in one signed handoff, with a
+  separate result for each workflow.
 - **I need a release decision.** [Prepare a handoff](docs/user-guide/client-handoff.md)
   or [verify one you received](docs/user-guide/evidence-and-verification.md)
   with your own trusted inputs.
@@ -152,7 +159,7 @@ the evaluator and reviewer use separate keys.
 <p align="center">
   <img
     src="docs/assets/evaluation-verification-flow.svg"
-    alt="Native comparisons, captured records and frozen answers feed evaluation. Reviewers verify the evidence independently and can render a report."
+    alt="Evaluate native comparisons, captured records, frozen answers or a workflow plan. Reviewers verify the evidence independently. Workflow reports also require a trust profile."
     width="472"
   />
 </p>
