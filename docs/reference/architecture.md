@@ -14,7 +14,7 @@ Three [CLI commands](cli.md) have different responsibilities. Choose the
 evidence type first. It determines what a recipient can check and which
 inputs the recipient must obtain independently.
 
-[![Evaluate produces evidence. Verify checks it against independent inputs. Report presents the result without granting acceptance.](../assets/evaluation-verification-flow.svg)](../assets/evaluation-verification-flow.svg)
+[![Evaluate produces evidence from native comparisons, captured records, frozen answers or workflow plans. Verify checks it against independent inputs. Workflow reports also require a trust profile.](../assets/evaluation-verification-flow.svg)](../assets/evaluation-verification-flow.svg)
 
 | Evidence | What the reviewer checks |
 | --- | --- |

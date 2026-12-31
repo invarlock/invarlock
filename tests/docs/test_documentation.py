@@ -178,6 +178,19 @@ def test_readme_repository_resources_are_relative_and_exist() -> None:
         assert REPO_ROOT.joinpath(urlsplit(url).path).exists(), url
 
 
+def test_readme_logo_preserves_dark_source_and_light_fallback() -> None:
+    rendered = MarkdownIt("commonmark").render(_read("README.md"))
+    start = rendered.index("<picture>")
+    end = rendered.index("</picture>", start) + len("</picture>")
+    picture = ElementTree.fromstring(rendered[start:end])
+    assert [node.tag for node in picture] == ["source", "img"]
+    source, fallback = picture
+    assert source.get("media") == "(prefers-color-scheme: dark)"
+    assert source.get("srcset") == "docs/assets/invarlock-logo-dark.svg"
+    assert fallback.get("src") == "docs/assets/invarlock-logo.svg"
+    assert fallback.get("alt") == "InvarLock"
+
+
 def test_readme_links_to_the_schema_valid_public_request() -> None:
     readme = _read("README.md")
     request_url = "[import request](examples/request.yaml)"
@@ -565,6 +578,7 @@ def test_workflow_diagram_tracks_current_transactions() -> None:
         "captured records",
         "hosted-service runs",
         "frozen answers",
+        "workflow plan",
         "invarlock evaluate",
         "exact match · normalized nll · judge",
         "native, captured and judge evidence keep their own contracts",
@@ -617,6 +631,19 @@ def test_diagrams_have_accessible_names_and_descriptions() -> None:
             element = svg.find(f"{{*}}{tag}")
             assert element is not None and element.get("id") in labels, filename
             assert (element.text or "").strip(), filename
+
+
+def test_native_diagrams_show_both_request_digest_requirements() -> None:
+    for filename in (
+        "evidence-signer-verifier-trust.svg",
+        "reference-evidence-dependency.svg",
+    ):
+        svg = ElementTree.parse(REPO_ROOT / "docs/assets" / filename)
+        labels = " ".join(t.text or "" for t in svg.findall(".//{*}text"))
+        description = svg.findtext("{*}desc", default="")
+        for text in (labels, description):
+            assert "request digest" in text.lower(), filename
+            assert "llama.cpp" in text and "offline vLLM" in text, filename
 
 
 def test_native_inventory_diagram_matches_contract_and_fixture() -> None:

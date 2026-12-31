@@ -155,7 +155,7 @@ the evaluator and reviewer use separate keys.
 <p align="center">
   <img
     src="docs/assets/evaluation-verification-flow.svg"
-    alt="Native comparisons, captured records and frozen answers feed evaluation. Reviewers verify the evidence independently and can render a report."
+    alt="Evaluate native comparisons, captured records, frozen answers or a workflow plan. Reviewers verify the evidence independently. Workflow reports also require a trust profile."
     width="472"
   />
 </p>

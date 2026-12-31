@@ -136,7 +136,7 @@ result is unsigned. Reverify both members before relying on it.
 
 ## Data flow across trust boundaries<span id="trust-boundary-data-flow"></span>
 
-[![The evaluator signs the native evidence manifest. The verifier checks it against independent inputs and signs a separate receipt that can record a rejection.](../assets/evidence-signer-verifier-trust.svg)](../assets/evidence-signer-verifier-trust.svg)
+[![The evaluator signs the native manifest. The verifier supplies independent inputs, including the request digest for llama.cpp or offline vLLM, and signs a separate receipt that can record a rejection.](../assets/evidence-signer-verifier-trust.svg)](../assets/evidence-signer-verifier-trust.svg)
 
 1. **Evaluate.** For a host-orchestrated native run, the host prepares the
    schedule. Each side runs in a separately pinned offline worker with

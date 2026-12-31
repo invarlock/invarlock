@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="472" height="552" viewBox="0 0 472 552" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="472" height="580" viewBox="0 0 472 580" role="img" aria-labelledby="title desc">
   <title id="title">What a native evidence signature covers</title>
-  <desc id="desc">The 22 required payload files and any optional observations are listed in checksums.sha256. The manifest binds the payload references and checksum file. The evidence signer signs the manifest. Outside the pack the verifier issues a receipt binding the manifest digest, independent anchors and verdict. GGUF requires the normalized request digest.</desc>
+  <desc id="desc">The 22 required payload files and any optional observations are listed in checksums.sha256. The manifest binds the payload references and checksum file. The evidence signer signs the manifest. Outside the pack the verifier issues a receipt binding the manifest digest, independent anchors and verdict. If either side uses llama.cpp or offline vLLM, the verifier must supply the independently approved normalized request digest.</desc>
   <style>
     text { font: 18px Arial, Helvetica, sans-serif; fill: #142631; }
     .title { font: bold 25px Georgia, serif; fill: #fcf9f3; }
@@ -9,7 +9,7 @@
     .accent { font-weight: bold; fill: #086350; }
     .rule { stroke: #b8c8c4; stroke-width: 1; }
   </style>
-  <rect width="472" height="552" rx="12" fill="#fcf9f3"/>
+  <rect width="472" height="580" rx="12" fill="#fcf9f3"/>
   <path d="M0 58V12Q0 0 12 0H460Q472 0 472 12V58Z" fill="#203c48"/>
   <text x="22" y="38" class="title">Inside a native evidence pack</text>
   <text x="22" y="93" class="key">22 required payload files</text>
@@ -36,7 +36,8 @@
   <text x="54" y="392">Binds the references and checksum file.</text>
   <text x="54" y="427" class="file">manifest.signature.json</text>
   <text x="54" y="450">Authenticates the exact manifest bytes.</text>
-  <path d="M0 473H472V540Q472 552 460 552H12Q0 552 0 540Z" fill="#e1f2ec"/>
+  <path d="M0 473H472V568Q472 580 460 580H12Q0 580 0 568Z" fill="#e1f2ec"/>
   <text x="22" y="503" class="key">Outside the pack · signed verifier receipt</text>
-  <text x="22" y="531">Digest of the manifest + anchors + verdict</text>
+  <text x="22" y="531">Manifest digest, independent inputs and verdict.</text>
+  <text x="22" y="559">Pin the request digest for llama.cpp or offline vLLM.</text>
 </svg>

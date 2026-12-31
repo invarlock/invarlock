@@ -1182,7 +1182,7 @@ reviewer and retained in the exported plan. Avoid including hidden tests,
 unapproved text or deployment names. Keep each model session separate,
 especially when one sibling could reveal a solution to another. A signer
 can still recognize an author from the response or mishandle a reference.
-Verify review quality separately. The [worked example](https://github.com/invarlock/invarlock/tree/main/examples/workflow_review/criteria.py)
+Verify review quality separately. The [worked example](https://github.com/invarlock/invarlock/blob/main/examples/workflow_review/criteria.py)
 uses scripted decisions on exact fixtures and leaves the owner decision open.
 
 ## Hand off the review
