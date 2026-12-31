@@ -81,6 +81,22 @@ def test_missing_or_non_binary_encoder_is_rejected(backend, monkeypatch):
         encode({})
 
 
+def test_enabled_encoder_preserves_native_import_signing_guidance(backend, monkeypatch):
+    monkeypatch.delenv("INVARLOCK_SIGNING_KEY", raising=False)
+    request = REPO_ROOT / "examples" / "request.yaml"
+    args = ["evaluate", str(request), "--preflight"]
+    runner = CliRunner()
+
+    missing = runner.invoke(app, args)
+    assert missing.exit_code == 2, missing.output
+    assert "--signing-key" in missing.stdout
+    assert "--unsigned" not in missing.stdout
+
+    unsigned = runner.invoke(app, [*args, "--unsigned"])
+    assert unsigned.exit_code == 2, unsigned.output
+    assert "--unsigned applies only to captured evaluation" in unsigned.stdout
+
+
 @pytest.mark.parametrize("error", [False, True])
 def test_bad_probe_stops_cli_before_work(backend, tmp_path, error):
     def broken(value, newline):
