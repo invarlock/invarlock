@@ -7,6 +7,7 @@ or selected by the reader.
 
 import re
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -189,15 +190,12 @@ def _check_jobs(
         assert submitted is not None
         probe = submitted["probe"]
         for test in data["tests"]:
-            # Only reject unequal JSON here. Equal values (e.g. True and 1)
-            # and every repeat still need the exact canonical comparison.
+            # Equality is only a fast filter. Fall back to the exact check for
+            # deep comparisons, equal values such as True and 1, and repeats.
             value = test["input"]
-            try:
+            with suppress(RecursionError):
                 if value != probe:
                     continue
-            except RecursionError:
-                # Deep comparisons may run out of stack before serialization.
-                pass
             if digest([value]) == runs[3]["inputs"]:
                 require(
                     runs[1]["outputs"] == digest([test["expected"]]),

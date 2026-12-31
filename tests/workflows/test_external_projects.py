@@ -241,6 +241,45 @@ def test_probe_compares_each_reference_and_checks_private_test(tmp_path):
         run_external_project_checks(**case, execute=contradict)
 
 
+def test_nested_probe_checks_every_canonical_match(tmp_path):
+    case = make_case(tmp_path, defect=True)
+    probe = {"counts": [1]}
+    # Python compares these inputs as equal, but their JSON types differ.
+    inputs = [{"counts": [True]}, probe, probe]
+    case["answer"] = json.dumps({**json.loads(case["answer"]), "probe": probe})
+    asset = json.loads(case["asset_path"].read_bytes())
+
+    def check(expected):
+        asset["tests"] = [
+            {"input": value, "expected": result}
+            for value, result in zip(inputs, expected, strict=True)
+        ]
+        case["asset_path"].write_bytes(encode(asset))
+        case["suite"].update(count=3, inputs=digest(inputs), expected=digest(expected))
+        return run_external_project_checks(**case, execute=execute)
+
+    def execute(job, payload):
+        outputs = {
+            "before": [0, 3, 3],
+            "probe": [3],
+            "reference": [6],
+            "alternate": [6],
+        }
+        return {
+            "request": digest(job),
+            "status": "observed",
+            "outputs": outputs[job["role"]],
+        }
+
+    runs = check([0, 6, 6])
+    assert protected.replay(case["suite"], case["answer"], runs) == (
+        1,
+        "review_required",
+    )
+    with pytest.raises(ValueError, match="probe contradicts expected"):
+        check([0, 6, 7])
+
+
 @pytest.mark.parametrize(
     "status,outputs,decision",
     [

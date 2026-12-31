@@ -655,7 +655,7 @@ def evaluate(
     ):
         from invarlock.cli.session_review import execute
 
-        return execute(
+        execute(
             "evaluate",
             ctx,
             json_out=json_out,
@@ -676,6 +676,7 @@ def evaluate(
             gate=fail_on_policy,
             **({"service": workflow_service[0]} if workflow_service else {}),
         )
+        return
 
     from invarlock.cli.evaluation_workflow import (
         EvaluationOptions,
@@ -1034,9 +1035,8 @@ def verify(
     if workflow_run or evidence.is_file():
         from invarlock.cli.schedule_qualification import qualify
 
-        return qualify(
-            evidence, workflow_run or [], _command_line_options(ctx), json_out
-        )
+        qualify(evidence, workflow_run or [], _command_line_options(ctx), json_out)
+        return
 
     if (
         html is not None
@@ -1045,7 +1045,7 @@ def verify(
     ):
         from invarlock.cli.session_review import execute
 
-        return execute(
+        execute(
             "verify",
             ctx,
             json_out=json_out,
@@ -1057,6 +1057,7 @@ def verify(
             html=html,
             insights=insights,
         )
+        return
 
     from invarlock.captured_reporting import (
         CapturedReportError,
@@ -1251,7 +1252,7 @@ def report(
     if trust_profile is not None or _workflow_review(evidence, None):
         from invarlock.cli.session_review import execute
 
-        return execute(
+        execute(
             "report",
             ctx,
             json_out=json_out,
@@ -1262,6 +1263,7 @@ def report(
             explain=explain,
             case_ids=tuple(case_id or ()),
         )
+        return
 
     if include_scored_answers or any(
         value is not None

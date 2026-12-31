@@ -180,7 +180,8 @@ def main(argv: list[str] | None = None) -> int:
             if not isinstance(exc, OSError)
             else "input unavailable or output already exists"
         )
-    print(json.dumps(result, sort_keys=True))
+    else:
+        print(json.dumps(result, sort_keys=True))
     return 0
 
 

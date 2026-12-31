@@ -3,7 +3,6 @@
 import json
 import re
 from pathlib import Path
-from typing import Never
 
 import click
 import typer
@@ -14,11 +13,11 @@ from invarlock.cli.guidance import WorkflowCommand
 _PARSE_ERRORS = (click.UsageError, getattr(typer, "TyperException", click.UsageError))
 
 
-def _reject(message: str, json_out: bool) -> Never:
+def _rejection(message: str, json_out: bool) -> typer.Exit:
     typer.echo(
         json.dumps({"verified": False, "error": message}) if json_out else message
     )
-    raise typer.Exit(4)
+    return typer.Exit(4)
 
 
 class VerifyCommand(WorkflowCommand):
@@ -37,10 +36,10 @@ class VerifyCommand(WorkflowCommand):
         except _PARSE_ERRORS as exc:
             if not schedule or exc.exit_code != 2:
                 raise
-            _reject(
+            raise _rejection(
                 "Supply a requirements file and repeat --workflow-run NAME=EVIDENCE.",
                 json_out,
-            )
+            ) from None
 
 
 def qualify(
@@ -48,11 +47,13 @@ def qualify(
 ) -> None:
     """Only the requirements file supplies trust inputs for this comparison."""
     if explicit - {"evidence", "workflow_run", "json_out"}:
-        _reject("Unsupported option for workflow schedule verification.", json_out)
+        raise _rejection(
+            "Unsupported option for workflow schedule verification.", json_out
+        )
     if not source.is_file() or source.is_symlink():
-        _reject("Supply a separate schedule requirements file.", json_out)
+        raise _rejection("Supply a separate schedule requirements file.", json_out)
     if not 2 <= len(entries) <= 32:
-        _reject("Provide 2 to 32 named runs with --workflow-run.", json_out)
+        raise _rejection("Provide 2 to 32 named runs with --workflow-run.", json_out)
     runs: dict[str, Path] = {}
     for item in entries:
         name, _, path = item.partition("=")
@@ -61,7 +62,9 @@ def qualify(
             or not path.strip()
             or name in runs
         ):
-            _reject("Each --workflow-run needs a unique NAME=EVIDENCE pair.", json_out)
+            raise _rejection(
+                "Each --workflow-run needs a unique NAME=EVIDENCE pair.", json_out
+            )
         runs[name] = Path(path)
 
     from invarlock import workflows
@@ -83,7 +86,9 @@ def qualify(
             output = f"Evidence verified · Schedule {label} · Owner decision pending"
     except (OSError, ValueError, LookupError, TypeError, RuntimeError, ArithmeticError):
         # Input paths, worker diagnostics and answer text may be private.
-        _reject("Could not verify schedule requirements and all named runs.", json_out)
+        raise _rejection(
+            "Could not verify schedule requirements and all named runs.", json_out
+        ) from None
     typer.echo(output)
     if status != "qualified":
         raise typer.Exit(1)

@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+from click import unstyle
 from typer.testing import CliRunner
 
 from invarlock.cli import app, session_review
@@ -90,7 +91,8 @@ def test_permit_cannot_authorize_setup(tmp_path):
 def test_permit_is_not_a_recipient_option(command, tmp_path):
     result = CliRunner().invoke(app, [command, str(tmp_path), *_PERMIT])
     assert result.exit_code == 2
-    assert "No such option" in result.output and "--workflow-service" in result.output
+    message = unstyle(result.output)
+    assert "No such option" in message and "--workflow-service" in message
 
 
 @pytest.mark.parametrize("side", ["baseline", "subject"])
