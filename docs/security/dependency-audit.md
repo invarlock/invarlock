@@ -127,8 +127,12 @@ The Promptfoo capture check uses
 It audits production dependencies at the high threshold with optional
 dependencies omitted, then installs without optional dependencies or
 lifecycle scripts. The overrides keep separate compatible `undici` major
-versions alongside the pinned Promptfoo archive. Run the SDK capture and
-recipient checks after lock changes.
+versions alongside the pinned Promptfoo archive. The SDK check also pins
+`glob` and `minimatch` beyond the versions requested upstream. It exercises
+the file matching calls used by the SDK and its cleanup dependency through
+both ES modules and CommonJS. These overrides apply only to the disposable
+capture environment. Run the SDK capture and recipient checks after lock
+changes.
 
 The maintained LM Evaluation Harness and OpenAI Evals example images support
 specific evaluator paths. Their build helpers authenticate the complete

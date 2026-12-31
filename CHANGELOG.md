@@ -69,7 +69,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pin PyArrow 26.0.1 in the CPU and CUDA evaluator image locks for
   [the upstream decoder fix](https://github.com/advisories/GHSA-9v8h-qqgm-4m35).
   Rebuild the LM Evaluation Harness and OpenAI Evals images to apply it.
-- Update the maintained Transformers, Docutils and Promptfoo dependency locks.
+- Update the maintained Transformers and Docutils dependency locks.
+- Pin `ws` 8.23.4 and update the file matching, FTP, XML and version
+  parsing dependencies in the Promptfoo capture check. The check keeps
+  Promptfoo 0.121.19 and the existing signed examples.
 - Omit ImageMath from the temporary Pillow wheels used in repository checks
   and the vision-text and Evals images. The public `vision-text` extra still
   resolves upstream Pillow. [Issue #469](https://github.com/invarlock/invarlock/issues/469)

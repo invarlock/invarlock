@@ -104,10 +104,12 @@ def test_promptfoo_sdk_gate_uses_a_required_dependency_lock() -> None:
     assert manifest["dependencies"] == {"promptfoo": version}
     assert manifest["overrides"] == {
         "promptfoo": {"js-yaml": "5.4.2", "simple-git": "4.0.2"},
-        "get-uri": {"basic-ftp": "6.2.1"},
+        "get-uri": {"basic-ftp": "6.2.8"},
         "body-parser": "2.4.0",
         "fast-uri": "3.1.9",
+        "glob": "15.0.20",
         "ip-address": "10.7.4",
+        "minimatch": "11.0.31",
         "undici@^6.0.0": "6.29.1",
         "undici@^7.0.0": "7.30.1",
         "zod": "4.6.7",
@@ -125,14 +127,24 @@ def test_promptfoo_sdk_gate_uses_a_required_dependency_lock() -> None:
         "engine.io": "6.6.13",
         "engine.io-client": "6.6.9",
         "socket.io-adapter": "2.5.9",
-        "ws": "8.23.2",
-        "basic-ftp": "6.2.1",
+        "ws": "8.23.4",
+        "fast-xml-parser": "5.12.2",
+        "glob": "15.0.20",
+        "minimatch": "11.0.31",
+        "semver": "7.8.6",
+        "basic-ftp": "6.2.8",
         "body-parser": "2.4.0",
         "fast-uri": "3.1.9",
         "ip-address": "10.7.4",
         "zod": "4.6.7",
     }.items():
         assert lock["packages"][f"node_modules/{package}"]["version"] == version
+        # Check nested copies as well as the required top-level installation.
+        assert all(
+            entry["version"] == version
+            for path, entry in lock["packages"].items()
+            if path.rsplit("node_modules/", 1)[-1] == package
+        )
     undici_versions = {
         package["version"]
         for path, package in lock["packages"].items()
