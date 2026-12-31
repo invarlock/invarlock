@@ -70,6 +70,8 @@ def _request_digest(preflight: dict[str, object], expected: str | None) -> str:
     if expected is not None:
         if request_digest != expected:
             raise ValueError("trust profile request digest does not match preflight")
+    elif "vllm_offline" in providers.values():
+        raise ValueError("trust profile request digest is required for vllm_offline")
     elif "llama_cpp" in providers.values():
         raise ValueError("trust profile request digest is required for llama_cpp")
     return request_digest

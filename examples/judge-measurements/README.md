@@ -138,8 +138,11 @@ native capture and other tasks remain offline. Without this opt-in or an already
 allowed caller policy, collection stops before model construction or admission.
 Preflight, import, verification and reporting do not need the switch.
 Missing dependencies or credentials fail preflight without a provider call.
-Installed collection requires exactly Inspect `0.3.263`, OpenAI `3.13.0`,
-Anthropic `1.6.0`, Google Gen AI `2.24.0`, and `httpx==0.28.1`. Use
+
+The `judge` extra pins Inspect `0.3.263`, `httpx==0.28.1` and `httpx2==2.12.0`.
+It supplies OpenAI `3.13.0`, Anthropic `1.6.0` and Google Gen AI `2.24.0`.
+Preflight checks both HTTP clients, Inspect and the SDK for the selected
+provider. Use
 `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`/`GEMINI_API_KEY`, or
 `OPENROUTER_API_KEY` to match the grader prefix. Custom endpoints and empty
 endpoint overrides are rejected. Review the model-specific sampling and

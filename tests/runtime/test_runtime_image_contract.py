@@ -135,7 +135,7 @@ def test_runtime_smokes_assert_the_supported_hf_stack() -> None:
         "import accelerate, safetensors, torch, transformers",
         "accelerate.__version__ == '1.14.0+invarlock.1'",
         "safetensors.__version__ == '0.8.0'",
-        "transformers.__version__ == '5.14.1'",
+        "transformers.__version__ == '5.25.1'",
     ):
         assert makefile.count(expected) == 3
 
@@ -195,7 +195,7 @@ def test_cuda_runtime_lock_is_hash_locked_and_cuda_specific() -> None:
     assert "triton==" in text
     assert "--hash=sha256:" in text
     assert "accelerate==1.14.0+invarlock.1" in text
-    assert "transformers==5.14.1" in text
+    assert "transformers==5.25.1" in text
     assert "safetensors==0.8.0" in text
     assert "bitsandbytes==" not in text
     assert "gptqmodel==" not in text
@@ -212,7 +212,7 @@ def test_blackwell_cuda_runtime_lock_is_hash_locked_and_cuda_specific() -> None:
     assert "triton==" in text
     assert "--hash=sha256:" in text
     assert "accelerate==1.14.0+invarlock.1" in text
-    assert "transformers==5.14.1" in text
+    assert "transformers==5.25.1" in text
     assert "safetensors==0.8.0" in text
 
 

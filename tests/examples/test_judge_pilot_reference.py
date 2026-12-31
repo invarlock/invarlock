@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from examples import judge_measurements_pilot_reference as ref
-from invarlock.judge_measurements import evidence
+from invarlock.judge_measurements import contracts, evidence
 from invarlock.judge_measurements.acceptance import (
     replay_signed_judge_verification_receipt,
     verify_judge_evidence_with_policy,
@@ -96,11 +96,18 @@ def test_physical_archive_pins_and_public_inventory(files):
 
 
 def test_complete_signed_pilot_replays_with_unchanged_negative_outcomes():
-    with patch.object(
-        evidence, "analyze_measurements", wraps=evidence.analyze_measurements
-    ) as analyze:
+    with (
+        patch.object(
+            contracts,
+            "_replay_measurement_sources",
+            wraps=contracts._replay_measurement_sources,
+        ) as replay,
+        patch.object(
+            evidence, "_analyze_validated", wraps=evidence._analyze_validated
+        ) as analyze,
+    ):
         result = ref.validate_reference(REFERENCE / "reference.zip", ARCHIVE_SHA256)
-    assert analyze.call_count == len(ref.WORKFLOWS)
+    assert replay.call_count == analyze.call_count == len(ref.WORKFLOWS)
     assert result["format"] == "invarlock/judge-reference-replay-v2"
     assert "human_review" not in result
     assert result["reference_review"] == {

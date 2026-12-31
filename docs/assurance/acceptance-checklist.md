@@ -52,8 +52,8 @@ For native `invarlock/evidence-pack-v1`, use the following checks.
       fingerprint independently of the submission. Check current authorization
       and revocation status for both signing roles.
 - [ ] Obtain the normalized-request digest when either provider is
-      `llama_cpp`. For other providers this pin is optional. Supplying it
-      selects native receipt v2. Otherwise the receipt is v1.
+      `llama_cpp` or `vllm_offline`. For other providers this pin is optional.
+      Supplying it selects native receipt v2. Otherwise the receipt is v1.
 - [ ] For a scorer extension, authorize its implementation, ID, version,
       descriptor and configuration independently for evaluation and replay.
 - [ ] Run [`invarlock verify`](assurance-case.md#who-creates-verifies-and-reports-evidence) using

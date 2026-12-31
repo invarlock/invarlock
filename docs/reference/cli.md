@@ -151,7 +151,7 @@ publishes the evidence directory. Import requests do not launch workers.
 
 | Input | Required | Environment alternative | Purpose |
 | --- | --- | --- | --- |
-| `REQUEST` | Except setup actions | None | Existing readable YAML governed by native v1, captured v2 or frozen-answer judge v3; its parent is the request root |
+| `REQUEST` | Except setup actions | None | Native v1, captured v2 or frozen-answer judge v3 YAML, or a [workflow plan](#workflow-plan-commands) in JSON with `--workflow-trust`. The parent directory is the request root. |
 | `--signing-key PATH` | For signed publication; native run/import requires it | `INVARLOCK_SIGNING_KEY` | Ed25519 evidence-signing private-key file; captured and frozen-answer judge requests permit explicit `--unsigned` |
 | `--allow-installed-scorers` | Only for a separately installed scorer | `INVARLOCK_ALLOW_INSTALLED_SCORERS` | Authorize loading and executing the exact installed scorer bound by the request and policy |
 | `--runtime-profile FILE` | No | None | Explicit closed JSON runtime settings for run requests; maximum 16 KiB |
@@ -172,7 +172,7 @@ publishes the evidence directory. Import requests do not launch workers.
 | `--runtime-memory-mib INTEGER` | No | `INVARLOCK_RUNTIME_MEMORY_MIB` | Per-worker memory ceiling in MiB; defaults to `65536` |
 | `--runtime-user UID:GID` | No | `INVARLOCK_RUNTIME_USER` | Numeric non-root worker identity; defaults to `65532:65532` |
 | `--fail-on-policy` | No | None | Return a nonzero status after publication if the recorded decision fails or is unavailable. Incompatible with setup and preflight. |
-| `--preflight` | No | None | Perform the selected workflow's execution-free validation; native requests emit `invarlock/evaluation-preflight-v2` |
+| `--preflight` | No | None | Validate inputs before publication. Native run/import requests emit `invarlock/evaluation-preflight-v2`. Workflow plans may start CPU workers. |
 | `--json` | No | None | Emit the selected workflow's versioned status JSON, described below |
 
 Runtime image, device, entrypoint and resource controls apply only to run-mode
@@ -458,9 +458,10 @@ runtime anchors and installed scorer authorization. Keep the two anchor
 families separate. With either path the recipient can set
 `--max-bootstrap-draws` as a local work limit. It grants no trust.
 
-For native evidence, `request_digest` is optional for existing non-GGUF evidence
-and required when either request side selects `llama_cpp`. Record it from the execution-free
-`evaluate --preflight --json` result after reviewing the normalized request.
+For native deterministic evidence, supply `request_digest` when either side
+uses `llama_cpp` or `vllm_offline`. Other native providers allow omission.
+Record it from the execution-free `evaluate --preflight --json` result
+after reviewing the normalized request.
 
 For systems that already keep each anchor separately, the equivalent explicit
 form remains available:
@@ -502,7 +503,7 @@ required. Judge and evidence-set inputs use their separate policies.
 | `--expected-baseline-runtime DIGEST` | Yes | `INVARLOCK_EXPECTED_BASELINE_RUNTIME` | Expected baseline outer-image digest |
 | `--expected-subject-runtime DIGEST` | Yes | `INVARLOCK_EXPECTED_SUBJECT_RUNTIME` | Expected subject outer-image digest |
 | `--expected-signer FINGERPRINT` | Yes | `INVARLOCK_EXPECTED_SIGNER` | Expected Ed25519 evidence-signer fingerprint |
-| `--expected-request-digest DIGEST` | For `llama_cpp`; optional otherwise | `INVARLOCK_EXPECTED_REQUEST_DIGEST` | Approved normalized-request digest, including provider backend and execution settings |
+| `--expected-request-digest DIGEST` | For `llama_cpp` or `vllm_offline` on either side | `INVARLOCK_EXPECTED_REQUEST_DIGEST` | Approved normalized-request digest, including provider backend and execution settings |
 | `--receipt PATH` | Yes | None | New receipt path outside the pack |
 | `--verifier-signing-key PATH` | Yes | `INVARLOCK_VERIFIER_SIGNING_KEY` | Independent verifier Ed25519 private key |
 | `--verifier-identity TEXT` | Yes | `INVARLOCK_VERIFIER_IDENTITY` | Stable verifier name placed in the receipt |
@@ -513,14 +514,14 @@ Use either `--trust-profile` or all explicit trust-anchor options, never both.
 `--receipt` has no environment alternative. The destination must be outside
 the evidence directory and must not already exist.
 
-Verification checks the closed manifest, evidence signature, checksums and
-inventory; caller-approved artifact and schedule identities; all input and
-evidence references; the normalized request and schedule; runtime manifests
-and provider sidecars; for GGUF, the caller-approved request digest and its
-artifact/backend/execution bindings; record ordering and input digests; derived paired
-scores; the canonical comparison report; and the policy verdict. A policy
-verdict includes any configured record-count, interval-width, and exact-match
-side-accuracy qualification.
+Verification checks the closed manifest, evidence signature, checksums,
+inventory, approved artifact and schedule identities, all input and evidence
+references, normalized request, schedule, runtime manifests and provider
+sidecars. For `llama_cpp` and `vllm_offline`, it also checks the approved
+request digest and its artifact, backend and execution bindings. It checks
+record order, input digests, derived paired scores, the canonical comparison
+report and the policy verdict. The verdict includes any configured
+record-count, interval-width and exact-match side-accuracy qualification.
 A verdict of `fail` is a valid, integrity-checked result but is not command
 success.
 
@@ -673,12 +674,16 @@ report with detailed evidence bindings. Selecting cases with `--case-id`
 also keeps the detailed presentation. The concise terminal view does not
 shorten exported Markdown, HTML or JUnit files. A successful render says
 nothing about recipient acceptance or release approval.
-Its `--json` mode emits a rendering result object on success or an application
-error object with `ok: false` and `errors` on failure. Native evaluate and verify
+For native, captured, judge and evidence-set reports, `--json` emits a rendering
+result object on success or an application error object with `ok: false`
+and `errors` on failure. See [workflow plan commands](#workflow-plan-commands)
+for the verified profile and output errors. Native evaluate and verify
 JSON contracts are unchanged; captured evaluation and verification use v2 result
 formats. CLI syntax, option and path-validation failures
 that occur before the command handler still use usage diagnostics on stderr and
 exit `2`; `--json` does not convert those parser errors into result objects.
+The [schedule qualification mode](#qualify-workflow-schedules) handles
+its own argument errors as verification failures.
 
 Runtime resources and explicit trust anchors are grouped separately in command
 help. Grouping changes presentation only; flag defaults and environment-variable
@@ -694,10 +699,10 @@ must be new.
 
 | Status | Public meaning |
 | --- | --- |
-| `0` | The requested operation succeeded. For `verify`, the evidence met the supplied acceptance requirements. |
-| `1` | Operational write failure where the command reports one explicitly, such as an HTML output error |
+| `0` | The requested operation succeeded. Workflow verification can succeed even when the policy rejects the change. |
+| `1` | A verified schedule comparison found a change or insufficient evidence, or an operation reported a write failure |
 | `2` | Invalid invocation, missing trust input, request/evaluation failure, or high-level verification/report rejection |
-| `4` | Native format error, captured structural or contract error, judge or evidence-set verification failure (including mismatched shared inputs for a set) |
+| `4` | Native format error, captured structural or contract error, or a judge, evidence-set or workflow verification failure (including mismatched shared inputs for a set) |
 | `6` | Native integrity failure or captured binding or source integrity failure |
 | `7` | Completed native or captured policy rejection, verified but unaccepted judge or evidence-set result, or evaluation policy gate after publication |
 | Other nonzero | A lower-level evidence-pack status surfaced by a transaction; reject and inspect machine output |
@@ -705,8 +710,11 @@ must be new.
 Do not build automation that accepts a particular nonzero value. The
 lower-level `EvidencePackStatus` enum has finer internal categories, while the
 public transaction may normalize a precondition failure to `2`. Automation
-should require status `0`, the expected output, and `ok: true` where JSON is
-available.
+should require status `0` and the expected output. Require `ok: true`
+when the format has that field. To gate a workflow review on policy,
+require both `verified: true` and `policy_result: pass`. The owner records
+the release decision separately. The profile leaves `owner_decision` null.
+For schedule qualification require `verified: true` and `result: qualified`.
 
 ## Automation pattern
 
@@ -779,3 +787,167 @@ See [combined evidence sets](evidence-sets.md) for commands, policies and exit c
 - [Evaluation lifecycle and failures](lifecycle.md) explains write boundaries and retry
   behavior.
 - [Reports and receipts](reports.md) defines JSON results and formatted reports.
+
+## Workflow plan commands
+
+New example plans use v2. On `verify` or `report`, a pending critical
+grade identifies a subject observation that still needs resolution.
+The CLI preserves the policy of a verified older plan. Check the
+[version differences](compatibility.md#workflow-review-compatibility)
+before relying on a historical pass.
+
+For [workflow reviews](../user-guide/workflow-review.md), select
+`evaluate PLAN --workflow-trust TRUST`. Add `--preflight` to inspect
+capacity or `--signing-key KEY` to collect. For local deployments the
+default runs preflight, collects both deployments, runs the planned checks
+and judge stage, then publishes. Plans with a [hosted deployment](#hosted-workflow-collection)
+require separate stages. Run `assess` or `mask` separately for external inputs.
+Use `--workflow-stage storage --json` with just the plan and
+`--workflow-trust` to project package and journal sizes offline. It
+checks the approved inputs without starting workers, opening a journal
+or requesting a signing key. Check `storage_warning` in the result.
+For expanded checkpoints a warning can flag escaped text or repeated tool
+observations even when the original numeric projections fit. Check both
+individual pages and total storage before starting collection.
+
+For masked panels, both storage and preflight can return `masked_tasks`.
+Check its `warning` and `largest_file_bytes` separately. Use
+`--workflow-stage mask` after collection to create the private assignments.
+Return complete signed ballots before running `--workflow-stage judge`.
+See [assign reviewers](../user-guide/workflow-review.md#assign-reviewers).
+Use `report --explain` to inspect individual marks and the whole-answer
+decision in the context of the verified evidence.
+
+Run `--preflight` with materialized artifacts before inference. Local
+models use CPU workers to check artifacts and count rendered deployment
+inputs. The deployment checks run serially by default. Add
+`--parallel-preflight` to run them concurrently.
+In `--preflight --json`, compare each deployment's requested `concurrency`
+with the [response frame ceiling](contracts.md#workflow-plan-and-review)
+in `effective_concurrency`. A continuous stage that ran the scheduler
+reports its observed peak in `scheduler.peak_requests`.
+Above 64 requested slots, also check the
+[token and queue limits](api-guide.md#workflow-review-api)
+in `max_opening_concurrency` before allocating a GPU.
+
+For separately operated checks, use `--workflow-stage assess --output DIR`
+after both deployments. It reads the authenticated journal and writes one
+private request per assessment to a fresh directory without a signing
+key. Supply signed observations in `assessments/` under `--resources`
+before running the checks stage. See the [assessment API](api-guide.md#separate-checkers).
+A multi-volume review uses the same commands on the root directory.
+
+Collection stages are `baseline`, `subject`, `mask`, `checks`, `judge`
+and `publish`. `--resources`, `--journal` and `--output` select worker
+inputs, persistent storage and the final directory. `--max-batches`
+limits new batches in a deployment, checks or judge stage. With
+`continuous-v1` this limit counts new session or trial slots.
+Resume with the same inputs. For a single continuous
+deployment or judge stage, `--workflow-control FILE` reads a host-owned
+[drain and cancellation file](../user-guide/workflow-review.md#control-continuous-collection).
+Check `complete` before switching stages.
+
+Only `--workflow-stage checks` accepts `--check-workers N` (1–16, default 1).
+It bounds simultaneous software checks in one admitted batch. Individual
+isolated test runs and the recorded order stay the same.
+
+Use `verify DIRECTORY --trust-profile TRUST` or
+`report DIRECTORY --trust-profile TRUST --html FILE --insights FILE`.
+For workflow evidence, `verify` also accepts either or both output options
+and renders from its single verification. Choose distinct new output files
+outside the evidence directory.
+
+Use `report DIRECTORY --trust-profile TRUST --explain` to see
+[per-variant findings and paired usage](../user-guide/workflow-review.md#explain-a-result).
+The option adds an advisory `explanation` to `--json` and `--insights` and
+includes the details in HTML and terminal views. It does not change
+verification, exit status, the signed profile or the policy decision.
+
+To focus a workflow report, repeat `--case-id WORKFLOW/SCENARIO/VARIANT`
+for up to 50 distinct IDs from the verified review. The terminal keeps
+all workflow summaries and critical warnings. HTML opens the selected
+rows. HTML and JSON retain **all** variants. Selection provides no
+redaction. Unknown or duplicate IDs fail before report files are written.
+
+For an independent signed receipt provide `--receipt`, `--verifier-identity`
+and `--verifier-signing-key` together to `verify`. All three commands accept
+`--json`. When verification and all requested writes succeed, `verify` and
+`report` exit zero and return the profile even for `regression` or
+`insufficient_evidence`. Verification failures, invalid case selections
+and rejected destination checks exit 4 with `verified: false` and `error`.
+An invalid workflow evaluation exits 2.
+`evaluate --fail-on-policy` exits 7 after publication for a non-pass.
+
+If a requested file fails during output after verification, the command
+stops at that file and exits 1. The JSON summary has `ok: false`,
+`verified: true`, the original `policy_result`, `owner_decision: null`,
+`synthetic` and `error`. The `requested_outputs` and `written_outputs`
+arrays list only the outputs you requested, in order (`receipt`, `html`,
+`insights`). Only confirmed writes appear in `written_outputs`.
+`failed_output` names the unconfirmed file. A failed final filesystem
+check can leave a file at that destination. Inspect it before retrying.
+
+In the profile, `completed` counts returned answers and `missing` counts
+unavailable grades. A session that ends at a length, token, turn or call
+limit without a final answer earns zero on an unrated workflow.
+An infrastructure failure before an answer leaves the grade unavailable.
+
+### Hosted workflow collection
+
+For `hosted_chat`, start with
+`invarlock evaluate PLAN --workflow-trust TRUST --preflight --json`.
+This makes no service calls and needs no permit or service credentials.
+Under `deployments`, each hosted side reports `max_calls` and estimates
+input tokens from request bytes plus overhead, including any
+[native function declarations](../user-guide/workflow-review.md#use-native-functions-on-openrouter).
+Preflight cannot confirm
+the service's token count or availability.
+
+**Collection sends the visible conversation to the service and can incur
+charges.** Only after approval, supply `--workflow-trust TRUST`, a host
+signing key, exactly one `--workflow-stage baseline` or
+`--workflow-stage subject` and one `--workflow-service FILE` to `evaluate`.
+The [service permit](../user-guide/workflow-review.md#authorize-one-hosted-side)
+is a JSON file of at most 4,096 bytes with exactly these fields.
+
+| Field | Required value |
+| --- | --- |
+| `format` | `invarlock/workflow-service-permit-v1` |
+| `plan` | Approved plan digest from the independent trust file |
+| `side` | The selected hosted deployment, `baseline` or `subject` |
+| `max_calls` | Integer covering at least the full preflight maximum for this side, even on resume or with `--max-batches` |
+
+The plan allows one request per fixed variant and up to `limits.calls + 1`
+per tool variant, including a final reply. A larger permit cannot increase
+that limit. Enforce spending limits separately. Collection also requires
+[network access and the service credential](environment.md#hosted-workflow-collection).
+Omit the permit for all other stages. Offline `verify` and `report` check
+the signed observations without contacting the service. A verifier
+receipt records that check and cannot authorize another collection.
+
+### Qualify workflow schedules
+
+Use a [recipient requirements file](contracts.md#workflow-schedule-qualification)
+as the positional argument and supply each named review exactly once.
+
+```bash
+invarlock verify approved/requirements.json \
+  --workflow-run serial=serial/evidence \
+  --workflow-run batch=batch/evidence --json
+```
+
+Supply 2 to 32 runs, each with `--workflow-run NAME=DIRECTORY`. Names
+start with a letter and allow up to 64 ASCII letters, digits, underscores
+or hyphens in total. Each directory must contain the published review.
+The requirements supply separate trust inputs for each name. This
+read-only mode accepts `--json` and excludes policy, trust profile,
+rendering and receipt options.
+
+| Exit | `verified` | Meaning |
+| --- | --- | --- |
+| 0 | `true` | `qualified` for the supplied requirements |
+| 1 | `true` | `changed` or `insufficient_evidence`. Inspect `result` to distinguish them. |
+| 4 | `false` | Invalid schedule options, requirements, run mapping or evidence. Reject the comparison. |
+
+Qualification leaves `owner_decision` unset. Inspect the individual
+workflow outcomes even when every schedule matches.

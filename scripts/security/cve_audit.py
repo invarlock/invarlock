@@ -22,9 +22,11 @@ from typing import Any
 
 try:
     from scripts.security import hardened_accelerate_audit as hardened
+    from scripts.security import restricted_pillow_audit as pillow
     from scripts.security.run_pip_audit import load_pip_audit_allowlist
 except ImportError:  # pragma: no cover - direct script execution path
     import hardened_accelerate_audit as hardened
+    import restricted_pillow_audit as pillow
     from run_pip_audit import load_pip_audit_allowlist
 
 OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
@@ -56,7 +58,9 @@ class Component:
 
     @property
     def scan_version(self) -> str:
-        return hardened.UPSTREAM_VERSION if self.remediation else self.version
+        return (
+            self.remediation["upstream_version"] if self.remediation else self.version
+        )
 
     @property
     def key(self) -> tuple[str, str, str]:
@@ -101,6 +105,13 @@ def parse_requirement_lock(path: Path, repo_root: Path) -> list[Component]:
             name_match = _REQ_NAME_RE.match(line)
             if (
                 name_match
+                and normalize_package_name(name_match.group("name")) == pillow.PACKAGE
+            ):
+                raise ValueError(
+                    "Pillow requirement must use an exact authenticated pin"
+                )
+            if (
+                name_match
                 and normalize_package_name(name_match.group("name")) == hardened.PACKAGE
             ):
                 raise ValueError(
@@ -116,6 +127,10 @@ def parse_requirement_lock(path: Path, repo_root: Path) -> list[Component]:
             )
         )
     for component in components:
+        if normalize_package_name(component.name) == pillow.PACKAGE and (
+            "+" in component.version and component.version != pillow.builder.VERSION
+        ):
+            raise ValueError("unsupported local Pillow version")
         if normalize_package_name(component.name) == hardened.PACKAGE:
             component.remediation = hardened.lock_remediation(path, repo_root)
     return components
@@ -137,6 +152,16 @@ def parse_uv_lock(path: Path, repo_root: Path) -> list[Component]:
                 normalize_package_name(c.name) == hardened.PACKAGE for c in components
             ):
                 raise ValueError("missing or duplicate Accelerate uv identity")
+        if normalize_package_name(name) == pillow.PACKAGE:
+            if not version or any(
+                normalize_package_name(c.name) == pillow.PACKAGE for c in components
+            ):
+                raise ValueError("missing or duplicate Pillow uv identity")
+            pillow.validate_uv(package)
+            components.append(
+                Component(ecosystem="PyPI", name=name, version=version, sources={rel})
+            )
+            continue
         if not name or not version:
             continue
         if normalize_package_name(name) == hardened.PACKAGE and (
@@ -253,6 +278,18 @@ def collect_inventory(repo_root: Path) -> list[Component]:
     src_relevant_names = imported_packages | pyproject_names
 
     merged = merge_components(components)
+    images = {c.version: c for c in merged if c.name == pillow.PACKAGE}
+    restricted = images.get(pillow.builder.VERSION)
+    if restricted is not None:
+        proof = pillow.verify_profile(repo_root, restricted.sources)
+        restricted.remediation = {**proof, "source_only": False}
+        # An ordinary runtime pin to the stock version must stay blocking,
+        # even when the source-only lock uses that same version.
+        upstream = images.get(pillow.builder.UPSTREAM)
+        if upstream is None or pillow.SOURCE_LOCK not in upstream.sources:
+            raise ValueError("missing Pillow source inventory")
+        if upstream.sources == {pillow.SOURCE_LOCK}:
+            upstream.remediation = {**proof, "source_only": True}
     for component in merged:
         component.used_by_src = component.name in src_relevant_names
     return merged
@@ -475,7 +512,12 @@ def build_findings(
             )
             if (
                 component.remediation
-                and vuln.get("id") in hardened.REMEDIATED_ADVISORIES
+                and component.remediation["package"] == component.name
+                and vuln.get("id")
+                in {
+                    hardened.PACKAGE: hardened.REMEDIATED_ADVISORIES,
+                    pillow.PACKAGE: pillow.REMEDIATED_ADVISORIES,
+                }.get(component.name, ())
             ):
                 status = (
                     "remediated_build_input"
@@ -580,10 +622,9 @@ def write_markdown_report(report: dict[str, Any], path: Path) -> None:
             "## Scope",
             "",
             "This report matches locked identities against OSV. Authenticated derived",
-            "Accelerate wheels retain the upstream scan version and raw findings; only",
-            "the explicitly patched advisories are classified as remediated. It does not",
-            "claim that arbitrary first-party source code has or lacks a CVE; source code",
-            "review and SAST remain separate audit lanes.",
+            "Accelerate and Pillow wheels retain the upstream scan version and raw",
+            "findings. Only the specific fix or verified module removal qualifies",
+            "as remediated. First-party source review and SAST remain separate.",
             "",
         ]
     )

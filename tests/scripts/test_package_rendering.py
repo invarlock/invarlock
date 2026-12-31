@@ -13,6 +13,7 @@ from scripts.release import package_rendering as rendering
 
 
 def _core_description(version="1.2.3"):
+    blob = f"https://github.com/invarlock/invarlock/blob/v{version}"
     base = (
         f"https://raw.githubusercontent.com/invarlock/invarlock/v{version}/docs/assets"
     )
@@ -21,7 +22,10 @@ def _core_description(version="1.2.3"):
         f'  <img src="{base}/invarlock-logo.svg" alt="InvarLock">\n'
         "</p>\n\n# Release\n\n"
         f"![Report]({base}/quickstart-report.png)\n\n"
-        f"![Demo]({base}/mistral-review.gif)\n\n"
+        f"![Review]({base}/workflow-review.gif)\n\n"
+        f"[Workflow video]({blob}/docs/assets/workflow-review.mp4?raw=true)\n\n"
+        f"[Mistral video]({blob}/docs/assets/mistral-review.mp4?raw=true)\n\n"
+        f"[Evidence]({blob}/examples/hosted-service/references/mistral-7b-http/README.md)\n\n"
         f"![Workflow]({base}/evaluation-verification-flow.svg)\n"
     )
 
@@ -74,10 +78,12 @@ def _pair(
 def test_actual_archive_descriptions_render_images_and_unicode(tmp_path):
     result = rendering.render_pair(*_pair(tmp_path, _core_description() + "\nCafé.\n"))
     assert "Café" in result
-    images = rendering._Images()
-    images.feed(result)
-    assert len(images.sources) == 4
-    assert all("/v1.2.3/" in source for source in images.sources)
+    elements = rendering._ReadmeElements()
+    elements.feed(result)
+    assert len(elements.sources) == 4
+    links = [link for link in elements.links if not link.startswith("#")]
+    assert len(links) == 3
+    assert all("/v1.2.3/" in source for source in elements.sources + links)
 
 
 def test_original_indented_logo_regression_fails(tmp_path):
@@ -93,7 +99,7 @@ def test_original_indented_logo_regression_fails(tmp_path):
         "missing_logo",
         "missing_workflow",
         "missing_report",
-        "missing_demo",
+        "missing_review",
         "wrong_version",
         "wrong_host",
     ],
@@ -108,8 +114,8 @@ def test_missing_or_incorrect_image_sources_fail(tmp_path, change):
         description = "\n".join(
             line for line in description.splitlines() if "![Workflow]" not in line
         )
-    elif change == "missing_demo":
-        description = description.replace("![Demo]", "[Demo]")
+    elif change == "missing_review":
+        description = description.replace("![Review]", "[Review]")
     elif change == "missing_report":
         description = description.replace("![Report]", "[Report]")
     elif change == "wrong_version":
@@ -117,6 +123,33 @@ def test_missing_or_incorrect_image_sources_fail(tmp_path, change):
     else:
         description = description.replace("raw.githubusercontent.com", "example.com")
     with pytest.raises(rendering.ReleasePreflightError, match="needs one image"):
+        rendering.render_pair(*_pair(tmp_path, description))
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "docs/assets/workflow-review.mp4?raw=true",
+        "docs/assets/mistral-review.mp4?raw=true",
+        "examples/hosted-service/references/mistral-7b-http/README.md",
+    ],
+)
+def test_review_links_must_point_to_the_release(tmp_path, target):
+    description = _core_description().replace(f"v1.2.3/{target}", f"main/{target}")
+    with pytest.raises(rendering.ReleasePreflightError, match="needs a link"):
+        rendering.render_pair(*_pair(tmp_path, description))
+
+
+def test_mistral_video_must_be_a_link(tmp_path):
+    description = _core_description().replace("[Mistral video]", "![Mistral video]")
+    with pytest.raises(rendering.ReleasePreflightError, match="needs a link"):
+        rendering.render_pair(*_pair(tmp_path, description))
+
+
+def test_second_embedded_demo_fails(tmp_path):
+    extra = "https://raw.githubusercontent.com/invarlock/invarlock/v1.2.3/docs/assets"
+    description = _core_description() + f"\n![Mistral]({extra}/mistral-review.gif)\n"
+    with pytest.raises(rendering.ReleasePreflightError, match="only one GIF"):
         rendering.render_pair(*_pair(tmp_path, description))
 
 

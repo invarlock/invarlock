@@ -137,26 +137,26 @@ def _check_receipt_anchors(
 
 def _public_pack_request_context(
     errors: list[str], *, receipt: Path, manifest_path: Path
-) -> tuple[str | None, bool]:
+) -> tuple[str | None, str | None]:
     try:
         manifest = _read_object(manifest_path)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         errors.append(f"{manifest_path}: could not read pack request binding: {exc}")
-        return None, False
+        return None, None
     evidence = manifest.get("evidence")
     reference = evidence.get("request") if isinstance(evidence, dict) else None
     if not isinstance(reference, dict):
-        return None, False
+        return None, None
     if reference.get("path") != "request.json":
         errors.append(f"{manifest_path}: request reference path is invalid")
-        return None, False
+        return None, None
     request_path = manifest_path.parent / "request.json"
     try:
         raw = request_path.read_bytes()
         request = json.loads(raw)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         errors.append(f"{request_path}: could not read pack request: {exc}")
-        return None, False
+        return None, None
     digest = _sha256_bytes(raw)
     if reference.get("digest") != digest:
         errors.append(f"{receipt}: pack request digest does not match manifest")
@@ -171,7 +171,10 @@ def _public_pack_request_context(
             providers.append(
                 runtime.get("provider") if isinstance(runtime, dict) else None
             )
-    return digest, "llama_cpp" in providers
+    anchored_provider = next(
+        (name for name in ("llama_cpp", "vllm_offline") if name in providers), None
+    )
+    return digest, anchored_provider
 
 
 def _check_receipt_verifier(
@@ -280,13 +283,13 @@ def _check_signed_receipt(
                     f"{receipt}: signed receipt does not bind the pack manifest"
                 )
 
-    request_digest, llama_cpp = _public_pack_request_context(
+    request_digest, anchored_provider = _public_pack_request_context(
         errors, receipt=receipt, manifest_path=manifest_path
     )
     require_request = receipt_format == _RECEIPT_FORMAT_V2
-    if llama_cpp and not require_request:
+    if anchored_provider and not require_request:
         errors.append(
-            f"{receipt}: llama_cpp evidence requires signed receipt format v2"
+            f"{receipt}: {anchored_provider} evidence requires signed receipt format v2"
         )
     anchors = statement.get("anchors")
     _check_receipt_anchors(errors, receipt, anchors, require_request=require_request)

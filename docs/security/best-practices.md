@@ -56,9 +56,9 @@ the key must remain outside model execution. See the [local judge boundary](../r
 ## Separate roles and keys
 
 Use different Ed25519 keys for evidence production and independent
-verification. The commands below illustrate both roles. Generate each
-key in its own protected environment with a restrictive umask and a new
-filename.
+verification. The commands below need OpenSSL with Ed25519 support.
+Generate each key in its own protected environment with a restrictive
+umask and a new filename.
 
 ```bash
 umask 077
@@ -173,7 +173,7 @@ the submission.
 
 | Evidence | Independent inputs |
 | --- | --- |
-| Native pack v1 | Policy bytes, both artifact-identity digests, canonical schedule digest, both runtime digests and signer fingerprint. Include the normalized-request digest whenever either side uses `llama_cpp`. |
+| Native pack v1 | Policy bytes, both artifact-identity digests, canonical schedule digest, both runtime digests and signer fingerprint. Include the normalized-request digest whenever either side uses `llama_cpp` or `vllm_offline`. |
 | Captured pack v2 | Both complete-run digests, normalized-request digest, policy and signer fingerprint. |
 | Bounded judge evidence | Recipient policy pinning the expected signer, subject, runs, cases, plan, measurements, analysis and result. Include the native capture binding when present. |
 | [Combined evidence set](../reference/evidence-sets.md) | Approved inputs for both members and their shared comparison. Reverify both members together. |

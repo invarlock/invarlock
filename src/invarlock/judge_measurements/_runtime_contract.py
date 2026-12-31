@@ -12,6 +12,7 @@ from invarlock.core.runtime_provider import (
     artifact_identity_sha256,
     evaluation_input_parts_sha256,
 )
+from invarlock.core.runtime_provider.offline_profile import permitted_batch
 from invarlock.core.runtime_provider.scoring_digests import scoring_records_sha256
 from invarlock.judge_measurement_types import JudgeConfig, JudgeMeasurementPlan
 from invarlock.runtime_provider_evidence import (
@@ -60,7 +61,7 @@ def _runtime_provider_source_errors(
         return [f"retained runtime judge evidence is invalid: {str(exc)[:240]}"]
 
     judge = plan["judge"]
-    if spec.provider_name not in {"hf_transformers", "llama_cpp"}:
+    if spec.provider_name not in {"hf_transformers", "llama_cpp", "vllm_offline"}:
         errors.append("retained runtime judge provider is unsupported")
     if spec.provider_name != judge["provider"]:
         errors.append("retained runtime judge provider differs from the plan")
@@ -145,7 +146,7 @@ def _runtime_execution_errors(
         or type(max_output_tokens) is not int
         or max_output_tokens != config["max_output_tokens"]
         or type(batch_size) is not int
-        or batch_size != 1
+        or not permitted_batch(spec.provider_name, batch_size)
         or type(context_length) is not int
         or not 1 <= context_length <= 1024 * 1024
         or max_output_tokens > context_length
@@ -245,7 +246,7 @@ def _check_runtime_provider_sources(
     schedule = plan["schedule"]
     if (
         judge["model_identity"]["kind"] != "local_weights"
-        or judge["provider"] not in {"hf_transformers", "llama_cpp"}
+        or judge["provider"] not in {"hf_transformers", "llama_cpp", "vllm_offline"}
         or judge["approved_resolved_models"] != [judge["requested_model"]]
         or config["temperature"] != "0"
         or config["top_p"] != "1"

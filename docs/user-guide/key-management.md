@@ -63,7 +63,9 @@ isolate the two roles on separate workers. Limit read access and protect
 stored keys with encryption. The CLI has no direct KMS or HSM interface.
 A managed signer integration would have to preserve the exact signing bytes.
 
-As an alternative, the following OpenSSL commands illustrate both roles.
+As an alternative, use OpenSSL with Ed25519 support. On macOS, check
+`openssl version` first. If the system LibreSSL reports `Algorithm ED25519
+not found`, use OpenSSL 3 or the example script above.
 Run each key command in its own protected environment with a fresh filename.
 The tutorial below continues to use the files in `.keys/`.
 
@@ -165,8 +167,9 @@ invarlock verify artifacts/evidence/ \
   --verifier-identity release-verifier
 ```
 
-When either side uses `llama_cpp`, also pass the independently approved
-`--expected-request-digest`. It is optional for other native providers.
+When either side uses `llama_cpp` or `vllm_offline`, also pass the
+independently approved digest with `--expected-request-digest`. This pin is
+optional for other native providers.
 Supplying that digest selects a native v2 receipt. You can also provide
 the policy and anchors together in a native `--trust-profile` instead of
 the individual flags.

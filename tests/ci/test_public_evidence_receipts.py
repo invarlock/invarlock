@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 
 from tests.ci._support_public_evidence import (
     DIGEST,
@@ -170,14 +170,29 @@ def test_v2_receipt_anchor_rejects_invalid_request_digest(tmp_path: Path) -> Non
     ]
 
 
+@pytest.mark.parametrize(
+    ("request_value", "required"),
+    [
+        ([], None),
+        (
+            {
+                "comparison": {
+                    "baseline": {"runtime": {"provider": []}},
+                    "subject": {"runtime": {"provider": "vllm_offline"}},
+                }
+            },
+            "vllm_offline",
+        ),
+    ],
+)
 def test_pack_request_context_rejects_mismatched_digest_and_malformed_request(
-    tmp_path: Path,
+    tmp_path: Path, request_value: object, required: str | None
 ) -> None:
     module = _load()
     pack = tmp_path / "evidence"
     pack.mkdir()
     request_path = pack / "request.json"
-    request_path.write_text("[]\n", encoding="utf-8")
+    request_path.write_text(json.dumps(request_value), encoding="utf-8")
     manifest_path = pack / "manifest.json"
     manifest_path.write_text(
         json.dumps(
@@ -188,14 +203,14 @@ def test_pack_request_context_rejects_mismatched_digest_and_malformed_request(
     receipt = tmp_path / "receipt.json"
     errors: list[str] = []
 
-    request_digest, uses_llama_cpp = module._public_pack_request_context(
+    request_digest, anchored_provider = module._public_pack_request_context(
         errors,
         receipt=receipt,
         manifest_path=manifest_path,
     )
 
     assert request_digest == module._sha256_bytes(request_path.read_bytes())
-    assert uses_llama_cpp is False
+    assert anchored_provider == required
     assert errors == [f"{receipt}: pack request digest does not match manifest"]
 
 
@@ -212,37 +227,49 @@ def test_pack_request_context_rejects_noncanonical_reference_path(
     )
     errors: list[str] = []
 
-    request_digest, uses_llama_cpp = module._public_pack_request_context(
+    request_digest, anchored_provider = module._public_pack_request_context(
         errors,
         receipt=tmp_path / "receipt.json",
         manifest_path=manifest_path,
     )
 
     assert request_digest is None
-    assert uses_llama_cpp is False
+    assert anchored_provider is None
     assert errors == [f"{manifest_path}: request reference path is invalid"]
 
 
+@pytest.mark.parametrize(
+    ("baseline", "subject", "required"),
+    [
+        ("llama_cpp", "llama_cpp", "llama_cpp"),
+        ("vllm_offline", "hf_transformers", "vllm_offline"),
+        ("hf_transformers", "vllm_offline", "vllm_offline"),
+    ],
+)
 @pytest.mark.parametrize(
     ("receipt_format", "request_anchor", "message"),
     [
         (
             "invarlock/evidence-verification-receipt-v1",
             None,
-            "llama_cpp evidence requires signed receipt format v2",
+            "{} evidence requires signed receipt format v2",
         ),
         (
             "invarlock/evidence-verification-receipt-v2",
             DIGEST,
             "signed request anchor does not bind the pack request",
         ),
+        ("invarlock/evidence-verification-receipt-v2", "correct", None),
     ],
 )
-def test_signed_receipt_fail_closes_gguf_request_binding(
+def test_signed_receipt_requires_provider_request_binding(
     tmp_path: Path,
+    baseline: str,
+    subject: str,
+    required: str,
     receipt_format: str,
     request_anchor: str | None,
-    message: str,
+    message: str | None,
 ) -> None:
     module = _load()
     pack = tmp_path / "evidence"
@@ -252,8 +279,8 @@ def test_signed_receipt_fail_closes_gguf_request_binding(
         json.dumps(
             {
                 "comparison": {
-                    "baseline": {"runtime": {"provider": "llama_cpp"}},
-                    "subject": {"runtime": {"provider": "llama_cpp"}},
+                    "baseline": {"runtime": {"provider": baseline}},
+                    "subject": {"runtime": {"provider": subject}},
                 }
             }
         ),
@@ -273,14 +300,18 @@ def test_signed_receipt_fail_closes_gguf_request_binding(
     )
     anchors = _valid_receipt_anchors()
     if request_anchor is not None:
-        anchors["request_digest"] = request_anchor
+        anchors["request_digest"] = (
+            request_digest if request_anchor == "correct" else request_anchor
+        )
+    signer = ed25519.Ed25519PrivateKey.generate()
+    public_key = signer.public_key()
     statement = {
         "format": receipt_format,
         "pack_manifest_digest": module._sha256_bytes(manifest_path.read_bytes()),
         "anchors": anchors,
         "verifier": {
             "identity": "tests.verifier",
-            "signing_key_fingerprint": DIGEST,
+            "signing_key_fingerprint": module.public_key_fingerprint(public_key),
             "trust_profile_digest": None,
         },
         "verdict": {
@@ -290,16 +321,32 @@ def test_signed_receipt_fail_closes_gguf_request_binding(
             "verification_status": 0,
         },
     }
+    signature = {
+        "algorithm": "ed25519",
+        "format": module._RECEIPT_SIGNATURE_FORMAT,
+        "public_key": {
+            "encoding": "pem",
+            "value": public_key.public_bytes(
+                serialization.Encoding.PEM,
+                serialization.PublicFormat.SubjectPublicKeyInfo,
+            ).decode("ascii"),
+        },
+        "value": base64.b64encode(
+            signer.sign(module._canonical_json_bytes(statement))
+        ).decode("ascii"),
+    }
     errors: list[str] = []
 
     module._check_signed_receipt(
         errors,
         receipt=tmp_path / "receipt.json",
-        value={"statement": statement, "signature": {}},
+        value={"statement": statement, "signature": signature},
         manifest_path=manifest_path,
     )
 
-    assert any(message in error for error in errors)
+    assert errors == (
+        [f"{tmp_path / 'receipt.json'}: {message.format(required)}"] if message else []
+    )
 
 
 @pytest.mark.parametrize(

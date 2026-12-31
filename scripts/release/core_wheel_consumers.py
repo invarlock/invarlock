@@ -98,7 +98,13 @@ def check_core_install(cli: str) -> None:
 
     assert Path(judge.__file__).resolve().is_relative_to(site)
     assert callable(judge.import_export) and callable(judge.prepare_collection)
-    expected = {"hf_transformers", "hf_vision_text", "llama_cpp", "tensorrt_llm"}
+    expected = {
+        "hf_transformers",
+        "hf_vision_text",
+        "llama_cpp",
+        "tensorrt_llm",
+        "vllm_offline",
+    }
     installed_entries = {
         entry.name
         for entry in distribution("invarlock").entry_points
@@ -119,6 +125,7 @@ def check_core_install(cli: str) -> None:
         assert Path(provider_module.__file__).resolve().is_relative_to(site)
     for optional in (
         "torch",
+        "vllm",
         "transformers",
         "llama_cpp",
         "tensorrt_llm",

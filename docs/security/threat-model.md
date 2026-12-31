@@ -136,7 +136,7 @@ result is unsigned. Reverify both members before relying on it.
 
 ## Data flow across trust boundaries<span id="trust-boundary-data-flow"></span>
 
-[![The evaluator signs the native evidence manifest. The verifier checks it against independent inputs and signs a separate receipt that can record a rejection.](../assets/evidence-signer-verifier-trust.svg)](../assets/evidence-signer-verifier-trust.svg)
+[![The evaluator signs the native manifest. The verifier supplies independent inputs, including the request digest for llama.cpp or offline vLLM, and signs a separate receipt that can record a rejection.](../assets/evidence-signer-verifier-trust.svg)](../assets/evidence-signer-verifier-trust.svg)
 
 1. **Evaluate.** For a host-orchestrated native run, the host prepares the
    schedule. Each side runs in a separately pinned offline worker with
@@ -179,14 +179,15 @@ Use an independently selected or held-out schedule when appropriate.
 ### Circular trust anchors
 
 A decision owner copies the signer fingerprint, policy, artifact identities,
-schedule, runtime or GGUF request digest from the pack and passes it to
+schedule, runtime or request digest from the pack and passes it to
 `verify`. A match establishes only that the pack is internally consistent.
 
 Obtain anchors from authorized configuration or another independent
-channel. Compare the signed receipt with that source. For GGUF, review
-and approve the preflight request digest before evaluation. This lets the
-verifier detect changes to the bound backend, artifact or execution
-settings even if the submitted bundle is internally consistent.
+channel. Compare the signed receipt with that source. When either side uses
+`llama_cpp` or `vllm_offline`, review and approve the preflight request
+digest before evaluation. This lets the verifier detect changes to the
+bound backend, artifact or execution settings even if the submitted
+bundle is internally consistent.
 
 ### Compromised verifier
 

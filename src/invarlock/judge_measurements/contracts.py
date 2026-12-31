@@ -39,6 +39,7 @@ from ._inspect_contract import (
 from ._openai_compatible_replay import _check_openai_compatible_sources
 from ._plan_contract import (
     TRIAL_ID_SCHEME,
+    _PlanSnapshot,
     _validate_frozen_answer_bindings,
     measurement_plan_digest,
     render_judge_request,
@@ -284,12 +285,24 @@ def validate_measurements(
 ) -> None:
     """Replay retained source normalization and validate every planned slot."""
 
-    validate_measurement_plan(plan)
+    _validate_measurements(
+        value, _PlanSnapshot(plan), baseline_run=baseline_run, subject_run=subject_run
+    )
+
+
+def _validate_measurements(
+    value: JudgeMeasurements,
+    snapshot: _PlanSnapshot,
+    *,
+    baseline_run: dict[str, Any],
+    subject_run: dict[str, Any],
+) -> None:
+    plan_sha256 = snapshot.sha256
+    plan = snapshot.value
     raw = cast(dict[str, Any], value)
     plan_raw = cast(dict[str, Any], plan)
     _validate_measurement_shape(raw)
 
-    plan_sha256 = _sha256(canonical_payload(plan_raw))
     if raw["plan_sha256"] != plan_sha256:
         _fail("measurements do not bind the supplied plan")
 

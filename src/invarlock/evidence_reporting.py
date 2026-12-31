@@ -35,6 +35,7 @@ from invarlock.report_result import (
 )
 
 if TYPE_CHECKING:
+    from invarlock.report_presentation import CaseComparison
     from invarlock.report_trajectory import Trace
 
 
@@ -86,6 +87,31 @@ def _native_snapshot(
     return view, "sha256:" + manifest_entry.sha256, trace
 
 
+def _captured_snapshot(
+    evidence: Path, previous: Path | None
+) -> tuple[ReportView, str, CaseComparison | None]:
+    """Release both packs' input records before rendering the selected outputs."""
+    from invarlock.captured_contracts import sha
+    from invarlock.captured_reporting import _load, _view
+
+    manifest, values, signer, _ = _load(evidence)
+    view = _view(manifest, values, signer)
+    digest = sha(canonical_json_bytes(manifest))
+    if previous is None:
+        return view, digest, None
+
+    from invarlock.report_comparisons import evidence_comparison
+    from invarlock.report_trajectory import compare_captured
+
+    prior, prior_values, prior_signer, _ = _load(previous)
+    earlier = _view(prior, prior_values, prior_signer)
+    comparison = evidence_comparison(
+        compare_captured(earlier, view, prior_values, values),
+        sha(canonical_json_bytes(prior)),
+    )
+    return view, digest, comparison
+
+
 def _render_junit(view: ReportView) -> bytes:
     suite = Element(
         "testsuite",
@@ -122,13 +148,7 @@ def render_evidence(
     compare_with: Path | None = None,
 ) -> EvidenceReportV2:
     """Render either evidence family without replay or implicit receipt discovery."""
-    from invarlock.captured_contracts import sha
-    from invarlock.captured_reporting import (
-        CapturedReportError,
-        _load,
-        _view,
-        is_captured_manifest,
-    )
+    from invarlock.captured_reporting import CapturedReportError, is_captured_manifest
 
     evidence = Path(evidence_path)
     if not evidence.is_dir() or evidence.is_symlink():
@@ -186,19 +206,7 @@ def render_evidence(
             if is_captured_manifest(previous) != captured:
                 raise ValueError("Comparison requires the same evidence family.")
         if captured:
-            manifest, values, signer, _ = _load(evidence)
-            view = _view(manifest, values, signer)
-            manifest_digest = sha(canonical_json_bytes(manifest))
-            if previous is not None:
-                from invarlock.report_comparisons import evidence_comparison
-                from invarlock.report_trajectory import compare_captured
-
-                prior, prior_values, prior_signer, _ = _load(previous)
-                earlier = _view(prior, prior_values, prior_signer)
-                comparison = evidence_comparison(
-                    compare_captured(earlier, view, prior_values, values),
-                    sha(canonical_json_bytes(prior)),
-                )
+            view, manifest_digest, comparison = _captured_snapshot(evidence, previous)
         elif previous is not None:
             from invarlock.report_comparisons import evidence_comparison
             from invarlock.report_trajectory import compare_traces

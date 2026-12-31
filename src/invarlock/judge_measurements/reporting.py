@@ -231,6 +231,7 @@ def _judge_context(
             {
                 "hf_transformers": "Hugging Face Transformers",
                 "llama_cpp": "llama.cpp",
+                "vllm_offline": "vLLM offline",
                 "openai_compatible": "OpenAI-compatible service",
                 "openai": "OpenAI",
                 "anthropic": "Anthropic",

@@ -78,13 +78,50 @@ def _bounded_canonical_payload(value: object, maximum: int, label: str) -> bytes
     return bytes(result)
 
 
+def _resolve_string_fields(schema: dict[str, Any]) -> None:
+    """Expand plain local string references in a freshly loaded validator copy.
+
+    Visit only schema positions, never instance data such as const or enum.
+    Leave other reference scopes, siblings and complex definitions to jsonschema.
+    """
+    fields = {
+        f"#/$defs/{name}": field
+        for name, field in schema["$defs"].items()
+        if name in {"identifier", "sha256", "artifact_digest"}
+        and isinstance(field, dict)
+        and field.get("type") == "string"
+        and field.keys() <= {"type", "pattern", "minLength", "maxLength"}
+    }
+
+    def visit(node: Any) -> None:
+        if not isinstance(node, dict) or "$id" in node or "$schema" in node:
+            return
+        if node.keys() == {"$ref"} and node["$ref"] in fields:
+            field = fields[node["$ref"]]
+            node.clear()
+            node.update(field)
+            return
+        for child in node.get("properties", {}).values():
+            visit(child)
+        if "items" in node:
+            visit(node["items"])
+        for option in node.get("oneOf", ()):
+            visit(option)
+
+    for child in schema["properties"].values():
+        visit(child)
+
+
 @lru_cache(maxsize=2)
 def _validator(kind: str) -> Draft202012Validator:
     if kind == "plan":
-        return Draft202012Validator(load_judge_measurement_plan_schema())
-    if kind == "measurements":
-        return Draft202012Validator(load_judge_measurements_schema())
-    raise AssertionError(f"unknown validator kind: {kind}")
+        schema = load_judge_measurement_plan_schema()
+    elif kind == "measurements":
+        schema = load_judge_measurements_schema()
+    else:
+        raise AssertionError(f"unknown validator kind: {kind}")
+    _resolve_string_fields(schema)
+    return Draft202012Validator(schema)
 
 
 def _validate_schema(value: dict[str, Any], kind: str) -> None:

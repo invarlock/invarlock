@@ -203,6 +203,36 @@ def test_pure_response_projection_rejects_hostile_shapes(mutation):
         )
 
 
+@pytest.mark.parametrize(
+    "conflict",
+    ["refusal", "native_refusal", "native_filter", "choice_error", "provider_error"],
+)
+def test_compatible_rating_cannot_override_provider_failure(conflict):
+    value = json.loads(_success_payload())
+    choice = value["choices"][0]
+    if conflict == "refusal":
+        choice["message"]["refusal"] = "declined"
+    elif conflict == "native_refusal":
+        choice["native_finish_reason"] = "refusal"
+    elif conflict == "native_filter":
+        choice["native_finish_reason"] = "content_filter"
+    elif conflict == "choice_error":
+        choice["error"] = {"code": 400}
+    else:
+        value["error"] = {"code": 400}
+    with pytest.raises(OpenAICompatibleContractError, match="refusal, filter"):
+        response_facts(value, approved_models=["test/judge"], max_output_tokens=128)
+
+
+@pytest.mark.parametrize("refusal", [None, ""])
+def test_compatible_rating_accepts_no_refusal(refusal):
+    value = json.loads(_success_payload())
+    choice = value["choices"][0]
+    choice["message"]["refusal"] = refusal
+    facts = response_facts(value, approved_models=["test/judge"], max_output_tokens=128)
+    assert facts["content"] == choice["message"]["content"]
+
+
 def test_pure_response_projection_handles_optional_usage_and_model_approval():
     value = json.loads(_success_payload())
     value.pop("usage")

@@ -41,7 +41,7 @@ def _options(name: str) -> set[str]:
     }
 
 
-def _command_imports(*args: str) -> set[str]:
+def _command_imports(*args: str, expected: int = 0) -> set[str]:
     # Run in a fresh process so previous commands cannot mask eager imports.
     script = """
 import sys
@@ -52,10 +52,11 @@ raise SystemExit(status)
 """
     result = subprocess.run(
         [sys.executable, "-c", script, *args],
-        check=True,
+        check=False,
         capture_output=True,
         text=True,
     )
+    assert result.returncode == expected, result.stderr
     assert result.stdout
     return set(result.stderr.split())
 
@@ -68,6 +69,55 @@ def test_help_and_version_skip_comparison_and_output_modules() -> None:
         assert "invarlock.evaluation_comparison.capacity" not in imported
         assert "invarlock.evidence_pack_contract" not in imported
         assert "invarlock.report_presentation" not in imported
+
+
+def test_workflow_preflight_skips_terminal_and_html_renderers(tmp_path: Path) -> None:
+    from examples.workflow_review.generate import generate
+
+    plan, trust, key = generate(tmp_path, selection=["intake"])
+    key.unlink()
+    imported = _command_imports(
+        "evaluate", str(plan), "--workflow-trust", str(trust), "--preflight", "--json"
+    )
+    assert "invarlock._report.html" not in imported
+    assert "rich.console" not in imported
+    assert "invarlock.judge_measurements.statistics" in imported
+    assert "invarlock.judge_measurements.collector" not in imported
+    assert "invarlock.judge_measurements.runner" not in imported
+    assert "invarlock.judge_measurements.openai_compatible" not in imported
+    assert "invarlock.judge_measurements.runtime_provider" not in imported
+
+
+def test_workflow_schedules_skip_unrelated_engine_imports(tmp_path: Path) -> None:
+    requirements = tmp_path / "requirements.json"
+    requirements.write_text("{}")
+    imported = _command_imports(
+        "verify",
+        str(requirements),
+        "--workflow-run",
+        "one=one",
+        "--workflow-run",
+        "two=two",
+        "--json",
+        expected=4,
+    )
+    assert "invarlock.workflows.qualification" in imported
+    assert "invarlock.engine" not in imported
+
+
+def test_judge_exports_remain_available_after_workflow_import() -> None:
+    from invarlock import judge_measurements as judge
+    from invarlock import workflows
+
+    assert callable(workflows.preflight)
+    assert set(judge.__all__) <= set(dir(judge))
+    for name in judge.__all__:
+        assert getattr(judge, name) is not None
+    from invarlock.judge_measurements import collector, runner
+
+    assert judge.CollectionOptions is collector.CollectionOptions
+    assert judge.collect is runner.collect
+    assert not hasattr(judge, "unknown_collector")
 
 
 def test_keygen_and_native_setup_skip_captured_examples(tmp_path: Path) -> None:
@@ -101,6 +151,20 @@ def test_bootstrap_defaults_match_the_comparison_budget() -> None:
             if param.name == "max_bootstrap_draws"
         )
         assert option.default == DEFAULT_MAX_BOOTSTRAP_DRAWS == 102_400_000
+
+
+@pytest.mark.parametrize("name", ["evaluate", "verify"])
+def test_workflow_parser_context(name: str, tmp_path: Path) -> None:
+    command = _command(name)
+    source = tmp_path / "request.json"
+    source.write_text("{}", encoding="utf-8")
+    args = [str(source), "--json"]
+    with pytest.raises(TypeError, match="parser context"):
+        command.parse_args(object(), args)
+    # The parser may come from Click or from Typer's bundled implementation.
+    with command.context_class(command) as ctx:
+        assert command.parse_args(ctx, args) == []
+        assert ctx.params["json_out"] is True
 
 
 def test_core_help_renders() -> None:
@@ -182,11 +246,10 @@ def test_keygen_text_reports_only_key_paths_and_the_public_fingerprint(
     from invarlock.evidence_pack_integrity import public_key_fingerprint
 
     monkeypatch.chdir(tmp_path)
-    # The application console may have read COLUMNS before the test started.
     monkeypatch.setattr(
         importlib.import_module("invarlock.cli.app"),
-        "console",
-        Console(width=120, markup=False, highlight=False),
+        "_console",
+        lambda: Console(width=120, markup=False, highlight=False),
     )
     result = RUNNER.invoke(app, ["evaluate", "--keygen", "keys"])
     assert result.exit_code == 0, result.output

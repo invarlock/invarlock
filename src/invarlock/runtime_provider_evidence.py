@@ -564,6 +564,20 @@ def runtime_request_binding_errors(
                 provider_name, request_settings, artifact_identity, receipt
             )
         )
+    elif provider_name == "vllm_offline":
+        from invarlock.core.runtime_provider.offline_profile import (
+            decode,
+            receipt_matches,
+        )
+
+        try:
+            model = decode(request_settings)
+            if receipt.artifact_identity != artifact_identity or not receipt_matches(
+                model, receipt
+            ):
+                errors.append("vLLM receipt differs from the approved profile")
+        except (ValueError, TypeError, RecursionError):
+            errors.append("invalid vLLM profile")
     elif provider_name == "tensorrt_llm":
         errors.extend(
             _tensorrt_request_binding_errors(

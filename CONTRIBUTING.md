@@ -50,14 +50,19 @@ source .venv/bin/activate
 python -m pip install --require-hashes -r requirements/workflows/pip-bootstrap.txt
 python -m pip install uv==0.13.4
 python scripts/security/build_hardened_accelerate_wheel.py bootstrap
+python scripts/security/build_restricted_pillow_wheel.py
 uv sync --locked --group dev --group runtime-test
 npm ci
 ```
 
-The bootstrap verifies and builds the hardened Accelerate wheel in
-`runtime/wheels`. Repository runtime groups use that wheel. Keep `uv` on
+The builders verify the hardened Accelerate wheel and the restricted Pillow
+wheel for your platform in [`runtime/wheels`](runtime/wheels/README.md). Keep `uv` on
 `PATH` for lock, distribution and dependency checks. Maintainer tools use
 dependency groups. Published extras contain only optional product features.
+
+The offline documentation tests run `openssl genpkey` for Ed25519 keys.
+On macOS, check `openssl version` in the test shell. If it selects a
+LibreSSL build without Ed25519 support, put OpenSSL 3 first on `PATH`.
 
 For workflow changes, install ShellCheck and the same `actionlint` version as
 CI. With Go installed, run the following command and add Go's binary directory
@@ -75,6 +80,7 @@ environment and run:
 
 ```bash
 python scripts/security/build_hardened_accelerate_wheel.py bootstrap
+python scripts/security/build_restricted_pillow_wheel.py
 python -m pip install --require-hashes --find-links runtime/wheels \
   -r requirements/workflows/ci-hf-py313.txt
 python -m build --wheel --no-isolation
@@ -209,7 +215,7 @@ as the complete pull-request check:
 | Batch evaluator qualification semantics | `make evaluator-batch-semantics`; replay the current profile's native rows and retain separate source-bound qualification artifacts |
 | Scalar evaluator qualification semantics | `make evaluator-scalar-semantics`; qualify fresh outputs under the current literal profile and preserve historical runner identities |
 | ModelKit package handoff | Run `tests/examples/test_modelkit_handoff.py` and the pinned real-CLI test described in the [handoff guide](docs/user-guide/modelkit-handoff.md) |
-| K2 campaign or runtime preparation | Run `tests/examples/test_k2_*.py` and follow the [candidate campaign gates](examples/qualification/k2-horizon/README.md), including the exact image's offline native probe and dependency scans; CPU tests do not qualify a GPU model |
+| K2 replay and retained results | Run `tests/examples/test_k2_*.py` and `tests/examples/test_captured_reference.py`. Follow the [offline replay instructions](examples/qualification/k2-horizon/README.md) and preserve original evidence. |
 | Dependency declarations or locks | `make lock-sync` and `make security`, plus affected installed-package checks |
 | GitHub Actions | `make workflow-lint` |
 
@@ -430,9 +436,13 @@ A pre-release build targets its future release tag; publish only after that tag
 contains the linked files. The CI badge continues to describe the main branch.
 
 Validate built wheel and source-distribution descriptions as well as rendering
-with `readme-renderer[md]`. Check that all four images render at desktop
-and phone widths. Inspect the logo, quickstart report, Mistral review GIF
-and workflow diagram. When the report changes, rerun the root quickstart
+with `readme-renderer[md]`. Check the logo, quickstart report, workflow demo
+and workflow diagram at desktop and phone widths. Open both MP4 links and
+follow the links to the Mistral case breakdown and retained evidence.
+For the synthetic demo, add `--reject` to the generator command in the
+[small review](docs/user-guide/workflow-review.md#try-a-small-review).
+Compare the ticket and tool results with the signed observations.
+When the quickstart report changes, rerun the root quickstart
 and capture the opening of `evidence.html` for
 `docs/assets/quickstart-report.png`. Keep the sample results and alt text in
 sync. See [release verification](docs/reference/release-verification.md) for

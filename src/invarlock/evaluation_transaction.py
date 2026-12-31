@@ -57,6 +57,10 @@ from invarlock.core.runtime_provider import (
     build_runtime_behavioral_schedule,
     validate_runtime_evaluation_inputs,
 )
+from invarlock.core.runtime_provider.offline_profile import (
+    batch_requirement,
+    permitted_batch,
+)
 from invarlock.core.schedule_preparation import (
     LocalDatasetRequest,
     prepare_local_evaluation_schedule_bytes,
@@ -744,9 +748,11 @@ def _prepare_evaluation_inputs(
         )
     if request.execution.mode == "run":
         for role, side in _runtime_sides(request):
-            if side.runtime.settings.get("batch_size") != 1:
+            if not permitted_batch(
+                side.runtime.provider, side.runtime.settings.get("batch_size")
+            ):
                 raise EvaluationTransactionError(
-                    f"{role} strict paired execution requires batch_size=1"
+                    f"{role} {batch_requirement(side.runtime.provider)}"
                 )
     _validate_judge_workspace_inputs(request)
     schedule, canonical_schedule = _prepare_schedule(request)

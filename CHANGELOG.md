@@ -7,6 +7,88 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-31
+
+### Added
+
+- Optionally accelerate canonical JSON encoding with a separately built
+  [host extension](runtime/native-canonical/README.md). The core wheel uses
+  Python by default. Both paths preserve the existing evidence formats.
+- Require complete replies, unique response IDs and the expected upstream
+  provider in the [hosted capture example](examples/hosted-service/README.md).
+  Explicit refusals and service errors block scoring even when accompanied
+  by plausible text.
+- Define ordered workflows, cases, tool permissions, grading rules and
+  policy requirements in a versioned workflow plan. The plan separates
+  deployment inputs from references and protected tests.
+- Collect deployments separately with bounded checkpoints, explicit recovery
+  rules and isolated tool sessions. The optional hosted chat profile binds
+  native calls to local observations and preserves service-reported usage.
+- Check structured answers, units, decimal calculations and simulated
+  actions. Run Python, TypeScript and Go submissions in isolated CPU
+  workers. Retain signed test observations for offline review.
+- Record masked ratings, abstentions and adjudication against frozen
+  answers. Missing grades and infrastructure failures stay visible.
+- Run the opt-in [offline vLLM provider](docs/reference/runtime-providers.md)
+  with pinned local artifacts and bounded scheduling. Continuous workflows
+  support session isolation, targeted cancellation and token-aware admission.
+  For native evidence with this provider on either side, supply the
+  independently approved request digest when verifying the pack.
+  Check repeatability on the target deployment before relying on it.
+- Collect bounded groups of local judge trials while preserving individual
+  trial identities, coverage checks and evidence limits.
+- Use [workflow reviews](docs/user-guide/workflow-review.md) to preflight
+  capacity and precision, sign results and independently verify them on CPU.
+  Inspect paired changes, critical cases, missing grades and uncertainty
+  in JSON or HTML. Reassess saved observations under a separate policy
+  when they support it. The original result stays intact.
+- Replay [signed verifier receipts](examples/workflow_review/README.md#replay-independent-receipts)
+  in parallel on a CPU. The batch returns results in manifest order and
+  withholds the summary if a receipt fails verification.
+- Compare signed schedules against independent requirements with
+  `invarlock verify --workflow-run`. Verification, policy outcomes and
+  release decisions remain separate.
+- See a tool workflow pass and a critical intake check fail in the
+  [12-second synthetic review](README.md#compare-workflows).
+
+### Changed
+
+- Replay retained judge measurements once when importing them. Preflight and
+  independent verification still validate their own inputs.
+- Reduce time and peak memory for judge evidence publication and verification.
+  Reuse the checked plan and canonical measurement digest within each operation.
+- Release captured records before rendering reports, including comparisons
+  with an earlier evidence pack.
+
+### Fixed
+
+- Keep the README logo legible when a viewer displays the other theme's
+  image. Show the CI result for pushes to `main` directly from GitHub Actions.
+- Correct the native judge starter's request and verification links and
+  list both HTTP clients checked during live collection preflight.
+- Reject conflicting successful ratings and explicit refusals when
+  checking compatible hosted judge responses.
+
+### Security
+
+- Update the Markdown linter's `minimatch` dependency to 11.0.25.
+- Pin PyArrow 26.0.1 in the CPU and CUDA evaluator image locks for
+  [the upstream decoder fix](https://github.com/advisories/GHSA-9v8h-qqgm-4m35).
+  Rebuild the LM Evaluation Harness and OpenAI Evals images to apply it.
+- Update the maintained Transformers and Docutils dependency locks.
+- Pin `ws` 8.23.4 and update the file matching, FTP, XML and version
+  parsing dependencies in the Promptfoo capture check. The check keeps
+  Promptfoo 0.121.19 and the existing signed examples.
+- Omit ImageMath from the temporary Pillow wheels used in repository checks
+  and the vision-text and Evals images. The public `vision-text` extra still
+  resolves upstream Pillow. [Issue #469](https://github.com/invarlock/invarlock/issues/469)
+  tracks the return to fixed upstream wheels.
+
+### Removed
+
+- Retire the experimental K2 Horizon image build and its dependency lock.
+  Historical prompt studies, captured evidence and offline replay remain available.
+
 ## [0.18.0] - 2026-12-21
 
 ### Breaking changes and migration

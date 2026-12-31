@@ -99,7 +99,8 @@ def test_release_consumers_run_from_the_installed_core_wheel(
             [
                 "-m venv .optional-venv",
                 *bootstrap,
-                "-m pip install --require-hashes -r requirements/workflows/release-options-py313.txt",
+                "scripts/security/build_restricted_pillow_wheel.py",
+                "-m pip install --require-hashes --find-links runtime/wheels -r requirements/workflows/release-options-py313.txt",
                 *install,
                 f"{consumer} --mode optional --cli {tmp_path}/.optional-venv/bin/invarlock",
             ]

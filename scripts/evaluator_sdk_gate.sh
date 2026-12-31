@@ -47,7 +47,7 @@ SDK_RECIPE_DEPS=(--with pytest==9.1.1 --with jsonschema==4.26.0)
 SDK_TEMP="$(mktemp -d)"
 cleanup_sdk_temp() {
   # macOS may briefly repopulate npm's large module tree during removal.
-  for attempt in 1 2 3; do
+  for _ in 1 2 3; do
     if rm -rf "$SDK_TEMP" 2>/dev/null; then
       return 0
     fi
@@ -137,10 +137,11 @@ if [ "$SDK_NAME" = "promptfoo" ]; then
   # installing the locked tree in the disposable evaluator environment.
   if [ -z "${INVARLOCK_PROMPTFOO_PACKAGE:-}" ]; then
     SDK_NPM_LOCK="$SDK_ROOT/examples/evaluator-qualification/locks/promptfoo"
-    node -e '
+    node - "$SDK_LOCK" "$SDK_NPM_LOCK" <<'NODE'
       const fs=require("fs"), path=require("path");
-      const pins=Object.fromEntries(fs.readFileSync(process.argv[1],"utf8").trim().split("\n").map(line=>{const i=line.indexOf("=");return [line.slice(0,i),line.slice(i+1)];}));
-      const root=process.argv[2], manifest=JSON.parse(fs.readFileSync(path.join(root,"package.json"),"utf8"));
+      const [pinFile, root] = process.argv.slice(2);
+      const pins=Object.fromEntries(fs.readFileSync(pinFile,"utf8").trim().split("\n").map(line=>{const i=line.indexOf("=");return [line.slice(0,i),line.slice(i+1)];}));
+      const manifest=JSON.parse(fs.readFileSync(path.join(root,"package.json"),"utf8"));
       const lock=JSON.parse(fs.readFileSync(path.join(root,"package-lock.json"),"utf8"));
       const name=pins.package, version=name?.split("@")[1], archive=lock.packages?.["node_modules/promptfoo"];
       if(name!==`promptfoo@${version}` || !version || manifest.dependencies?.promptfoo!==version ||
@@ -149,20 +150,25 @@ if [ "$SDK_NAME" = "promptfoo" ]; then
         throw Error("Promptfoo npm lock differs from its maintained identity pin");
       }
       const patches = {
-        "js-yaml":"5.4.2", "simple-git":"4.0.2", "basic-ftp":"6.2.1", "@simple-git/argv-parser":"2.0.1",
-        "cross-spawn":"7.1.2", "engine.io":"6.6.13", "engine.io-client":"6.6.9",
-        "socket.io-adapter":"2.5.9", "ws":"8.23.2",
+        "js-yaml":"5.4.2", "simple-git":"4.0.2", "basic-ftp":"6.2.8", "@simple-git/argv-parser":"2.0.1",
+        "cross-spawn":"7.1.2", "parse5":"8.1.1", "engine.io":"6.6.13", "engine.io-client":"6.6.9",
+        "socket.io-adapter":"2.5.9", "ws":"8.23.4", "semver":"7.8.6",
+        "fast-xml-parser":"5.12.2", "glob":"15.0.20", "minimatch":"11.0.31",
         "body-parser":"2.4.0", "fast-uri":"3.1.9", "ip-address":"10.7.4", "zod":"4.6.7"
       };
       if(manifest.overrides?.promptfoo?.["js-yaml"]!==patches["js-yaml"] ||
          manifest.overrides?.promptfoo?.["simple-git"]!==patches["simple-git"] ||
          manifest.overrides?.["get-uri"]?.["basic-ftp"]!==patches["basic-ftp"] ||
-         ["body-parser","fast-uri","ip-address","zod"].some(name=>manifest.overrides?.[name]!==patches[name]) ||
+         ["body-parser","fast-uri","glob","ip-address","minimatch","zod"].some(name=>manifest.overrides?.[name]!==patches[name]) ||
          manifest.overrides?.["undici@^6.0.0"]!=="6.29.1" || manifest.overrides?.["undici@^7.0.0"]!=="7.30.1" ||
          Object.entries(patches).some(([name,version])=>lock.packages?.[`node_modules/${name}`]?.version!==version)) {
         throw Error("Promptfoo npm lock is missing a reviewed dependency patch");
       }
       for(const [entry, pkg] of Object.entries(lock.packages)) {
+        const dependency = entry.split("node_modules/").pop();
+        if(Object.hasOwn(patches, dependency) && patches[dependency]!==pkg.version) {
+          throw Error("Promptfoo npm lock has an unexpected dependency version");
+        }
         if(entry.endsWith("/undici") && !["6.29.1","7.30.1"].includes(pkg.version)) {
           throw Error("Promptfoo npm lock has an unpatched undici dependency");
         }
@@ -173,10 +179,29 @@ if [ "$SDK_NAME" = "promptfoo" ]; then
           throw Error("Promptfoo npm lock has an unpinned dependency");
         }
       }
-    ' "$SDK_LOCK" "$SDK_NPM_LOCK"
+NODE
     npm audit --package-lock-only --omit=dev --omit=optional --audit-level=high --prefix "$SDK_NPM_LOCK"
     cp "$SDK_NPM_LOCK/package.json" "$SDK_NPM_LOCK/package-lock.json" "$SDK_TEMP/"
     npm ci --prefix "$SDK_TEMP" --omit=optional --ignore-scripts --no-audit --no-fund
+    # Exercise both module systems used by Promptfoo and its cleanup dependency.
+    (
+      cd "$SDK_TEMP"
+      node --input-type=module <<'NODE'
+import assert from "node:assert/strict";
+import {createRequire} from "node:module";
+import {globSync, hasMagic} from "glob";
+import {minimatch} from "minimatch";
+
+const pattern = "package*.json";
+const files = ["package-lock.json", "package.json"];
+assert(hasMagic(pattern));
+assert(minimatch(files[0], pattern));
+assert(!minimatch("other.json", pattern));
+assert.deepEqual(globSync(pattern).sort(), files);
+const common = createRequire(import.meta.url)("glob");
+assert.deepEqual((await common.glob(pattern)).sort(), files);
+NODE
+    )
     export INVARLOCK_PROMPTFOO_PACKAGE="$SDK_TEMP/node_modules/promptfoo"
   fi
   uv run --no-project --isolated --python 3.12 \

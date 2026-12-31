@@ -47,7 +47,6 @@ def test_pip_locks_and_bootstrap_share_patched_artifacts():
         "pip-bootstrap.txt",
         "security-ci-py313.txt",
         "release-security-py313.txt",
-        "k2-campaign-py312.txt",
     }
     lock = tomllib.loads((ROOT / "uv.lock").read_text())
     pip = next(p for p in lock["package"] if p["name"] == "pip")

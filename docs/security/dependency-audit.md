@@ -49,7 +49,7 @@ Keep installer trust stores in the security review alongside application
 dependencies. Updating the application's `certifi` does not update the separate
 certificate bundles embedded in pip and uv.
 
-The repository pins pip `26.2.2` in the bootstrap, security and K2 workflow
+The repository pins pip `26.2.2` in the bootstrap and security workflow
 locks. The workflows pin uv `0.13.4`, and `pyproject.toml` requires at least
 that version. The maintained Python locks use `certifi` `2026.10.19` where
 applicable. For the reason behind these pins, see the
@@ -89,7 +89,7 @@ groups and build requirements in `pyproject.toml`.
 
 Run `scripts/security/refresh_pinned_requirements.sh --write` to regenerate
 workflow and runtime locks. The script also prepares the maintained
-Accelerate and Evals wheels. Review the resolved versions and hashes.
+Accelerate, Pillow and Evals wheels. Review the resolved versions and hashes.
 If you changed project dependencies, update `uv.lock` separately.
 Run `make lock-sync security verify` after review. The `lock-sync` target
 checks whether `uv.lock` is current and leaves it unchanged.
@@ -127,8 +127,12 @@ The Promptfoo capture check uses
 It audits production dependencies at the high threshold with optional
 dependencies omitted, then installs without optional dependencies or
 lifecycle scripts. The overrides keep separate compatible `undici` major
-versions alongside the pinned Promptfoo archive. Run the SDK capture and
-recipient checks after lock changes.
+versions alongside the pinned Promptfoo archive. The SDK check also pins
+`glob` and `minimatch` beyond the versions requested upstream. It exercises
+the file matching calls used by the SDK and its cleanup dependency through
+both ES modules and CommonJS. These overrides apply only to the disposable
+capture environment. Run the SDK capture and recipient checks after lock
+changes.
 
 The maintained LM Evaluation Harness and OpenAI Evals example images support
 specific evaluator paths. Their build helpers authenticate the complete
@@ -145,6 +149,11 @@ Both retain the selected exact-match scorer. See the evaluator READMEs
 for the supported paths. Do not assume unrelated tasks or metrics work
 without their upstream dependencies.
 
+The CPU and CUDA 12.9 locks for both images require `pyarrow>=26.0.1`
+for [the upstream decoder fix](https://github.com/advisories/GHSA-9v8h-qqgm-4m35).
+Rebuild each affected image and use its new digest for subsequent runs.
+Keep the original image and dependency identities with retained evidence.
+
 The Evals lock is resolved from the wheel prepared by
 `scripts/security/build_restricted_openai_evals_wheel.py bootstrap`.
 The local HF completion adapter works without LangChain. The builder
@@ -160,6 +169,30 @@ not hide future advisories against its upstream code. A dependency removal
 requires a consistent installed dependency closure, execution of the supported
 path, and checks that the omitted packages are absent. Historical signed packs
 and their declared identities are not rewritten to describe a newer image.
+
+## Restricted Pillow for image decoding
+
+Core evaluation, offline replay, verification and reports run without Pillow.
+The optional vision-text path uses its image decoder. The repository's CI,
+optional installation checks, vision-text image and Evals image use
+`pillow==13.0.0+invarlock.1` while the
+[ImageMath fix](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9)
+awaits a stable wheel. The public `vision-text` extra still resolves upstream
+Pillow. This repository-specific change does not patch an existing installation.
+
+Run `python scripts/security/build_restricted_pillow_wheel.py` before installing
+one of these locks with `--require-hashes --find-links runtime/wheels`.
+The builder authenticates each upstream wheel, verifies its file inventory and
+removes `PIL.ImageMath`, the native `_imagingmath` extension and its type stub.
+The decoder bytes remain unchanged. The loader checks the local package
+version and the exact upstream native version.
+
+The audit verifies the input lock, platform hashes, local wheel inventory and
+derived bytes. It queries the upstream version and retains the raw findings.
+Only `GHSA-rr9w-vmjp-9cg9` qualifies for remediation under this profile.
+Any ordinary runtime pin to the affected upstream wheel still blocks the audit.
+[Issue #469](https://github.com/invarlock/invarlock/issues/469) tracks removing
+the temporary profile once fixed stable wheels pass the same checks.
 
 ## Hardened Accelerate runtime
 

@@ -1,4 +1,4 @@
-"""Single-trial collection records for local and compatible judge providers."""
+"""Bounded collection records for local and compatible judge providers."""
 
 from __future__ import annotations
 
@@ -85,6 +85,7 @@ class RetainedTrials:
         )
         self._item_bytes = 0
         self._counted = 0
+        self._sources_counted = 0
         for source in cached:
             self.append(source, canonical_payload(source))
 
@@ -101,19 +102,22 @@ class RetainedTrials:
                 "sha256": hashlib.sha256(payload).hexdigest(),
             }
         )
-        self.result["trials"].append(trial)
-        counts = self.result["completeness"]
-        counts["recorded_trials"] += 1
-        if trial["status"] == "complete":
-            counts["completed_trials"] += 1
-        else:
-            counts["status"] = "incomplete"
+        for trial in source["trials"]:
+            self.result["trials"].append(trial)
+            counts = self.result["completeness"]
+            counts["recorded_trials"] += 1
+            if trial["status"] == "complete":
+                counts["completed_trials"] += 1
+            else:
+                counts["status"] = "incomplete"
 
     def encoded_size(self, *, incomplete: bool = False) -> int:
         """Measure the two growing arrays and the current counts and status."""
         sources, trials = self.result["sources"], self.result["trials"]
+        while self._sources_counted < len(sources):
+            self._item_bytes += len(canonical_payload(sources[self._sources_counted]))
+            self._sources_counted += 1
         while self._counted < len(trials):
-            self._item_bytes += len(canonical_payload(sources[self._counted]))
             self._item_bytes += len(canonical_payload(trials[self._counted]))
             self._counted += 1
 
@@ -125,5 +129,5 @@ class RetainedTrials:
                 **self.result["completeness"],
                 "status": "incomplete",
             }
-        separators = 2 * max(0, self._counted - 1)
+        separators = max(0, self._counted - 1) + max(0, self._sources_counted - 1)
         return len(canonical_payload(header)) + self._item_bytes + separators

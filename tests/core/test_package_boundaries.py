@@ -18,6 +18,9 @@ PYPROJECT_PATH = REPO_ROOT / "pyproject.toml"
 DIAGNOSTICS_ROOT = REPO_ROOT / "src/invarlock/diagnostics"
 
 NATIVE_EXECUTION_MODULES = (
+    "vllm",
+    "invarlock.runtime_providers.vllm_provider",
+    "invarlock.runtime_providers.vllm_offline",
     "invarlock.runtime_providers.llama_cpp",
     "invarlock.runtime_providers.llama_cpp_session",
     "invarlock.runtime_providers.tensorrt_llm",
@@ -96,6 +99,7 @@ def test_core_distribution_registers_all_first_party_providers() -> None:
         "hf_transformers": "invarlock.runtime_providers.hf_transformers:HFTransformersProvider",
         "llama_cpp": "invarlock.runtime_providers.llama_cpp:LlamaCppProvider",
         "tensorrt_llm": "invarlock.runtime_providers.tensorrt_llm:TensorRTLLMProvider",
+        "vllm_offline": "invarlock.runtime_providers.vllm_provider:VLLMProvider",
         "hf_vision_text": "invarlock.runtime_providers.hf_vision_text:HFVisionTextProvider",
     }
     assert "invarlock-tensorrt-llm-runner" not in scripts
@@ -141,6 +145,7 @@ def test_core_enumeration_does_not_import_execution_backends() -> None:
         "llama_cpp",
         "tensorrt_llm",
         "hf_vision_text",
+        "vllm_offline",
     ]
     assert payload["loaded"] == []
     assert payload["identity_readers"] == [
@@ -173,7 +178,9 @@ def test_public_extras_do_not_resolve_an_unqualified_model_runtime() -> None:
     groups = metadata["dependency-groups"]
     assert "readme-renderer[md]==45.0" in groups["test"]
     assert "accelerate==1.14.0+invarlock.1" in groups["hf"]
-    assert "pillow>=13.0.0,<14" in groups["runtime-test"]
+    assert extras["vision-text"] == ["pillow>=13.0.0,<14"]
+    for group in ("ci", "runtime-test"):
+        assert "pillow==13.0.0+invarlock.1" in groups[group]
     for name in ("runtime-test", "example-peft", "example-torchao"):
         assert {"include-group": "hf"} in groups[name]
     assert metadata["tool"]["uv"]["find-links"] == ["runtime/wheels"]

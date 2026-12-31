@@ -14,14 +14,15 @@ Three [CLI commands](cli.md) have different responsibilities. Choose the
 evidence type first. It determines what a recipient can check and which
 inputs the recipient must obtain independently.
 
-[![Evaluate produces evidence. Verify checks it against independent inputs. Report presents the result without granting acceptance.](../assets/evaluation-verification-flow.svg)](../assets/evaluation-verification-flow.svg)
+[![Evaluate produces evidence from native comparisons, captured records, frozen answers or workflow plans. Verify checks it against independent inputs. Workflow reports also require a trust profile.](../assets/evaluation-verification-flow.svg)](../assets/evaluation-verification-flow.svg)
 
 | Evidence | What the reviewer checks |
 | --- | --- |
-| [Native pack v1](artifacts.md) | Exact match, normalized NLL or an authorized deterministic scorer. Check both model and runtime identities, schedule, policy and signer. A request digest selects receipt v2 and is mandatory for GGUF. Otherwise the receipt is v1. |
+| [Native pack v1](artifacts.md) | Exact match, normalized NLL or an authorized deterministic scorer. Check both model and runtime identities, schedule, policy and signer. A request digest selects receipt v2 and is mandatory for `llama_cpp` or `vllm_offline` on either side. Without a digest the receipt is v1. |
 | [Captured pack v2](evaluation-records.md) | Check both complete runs, request, policy and signer. Replay eligible scores from retained facts or check the attribution of recorded scores. Receipt v3 identifies the `captured_comparison` scope. |
 | [Judge envelope](judge-measurements.md) | Check the frozen answers, admitted ratings and analysis against the recipient policy. A native judge also retains the runtime capture. |
 | [Combined evidence set](evidence-sets.md) | Check the shared inputs and both component results. The captured comparison and required judge retain separate decision rules. |
+| [Workflow review](../user-guide/workflow-review.md) | Check signed sessions against the approved plan, case inventory and signers. Replay each workflow's grading and policy using the retained observations. |
 
 ## Transaction boundaries
 
@@ -69,7 +70,7 @@ must decide independently which key is authorized and what those bytes
 should describe. For a native pack, obtain the exact policy file, the two
 artifact and runtime digests, the schedule digest and the expected
 evidence-signer fingerprint. Pin the normalized request if either side uses
-`llama_cpp`. These values cannot replace captured run pins or a
+`llama_cpp` or `vllm_offline`. These values cannot replace captured run pins or a
 [judge recipient policy](judge-measurements.md#replay-authentication-and-acceptance).
 
 Use a verifier-controlled key to sign the receipt outside the pack. Keep
@@ -103,7 +104,7 @@ the trusted runtime process; that route does not provide host-separated signing.
 ## Package boundaries
 
 The core distribution includes the transactions, public contracts, the
-runtime provider ABI and all four maintained providers. The providers
+runtime provider ABI and the maintained providers. The providers
 register in the `invarlock.runtime_providers` entry-point group.
 Installing the core package alone does not install all backend runtimes.
 
@@ -111,7 +112,7 @@ The `diagnostics` extra supplies NumPy for observation-only diagnostics.
 The `vision-text` extra supplies Pillow. The `judge` extra supplies SDKs
 for collecting new ratings. Offline imports, verification and reporting
 do not need the Inspect or OpenAI SDKs. Preflight and replay make no
-provider calls.
+hosted service calls.
 
 ```text
 invarlock
@@ -194,3 +195,28 @@ JSON Schema alone.
 - [Public contracts](contracts.md) defines the stable interchange formats.
 - [Runtime providers](runtime-providers.md) describes the ABI boundary around
   backend-specific execution.
+
+## Workflow sessions
+
+The [session plan](../user-guide/workflow-review.md) uses a host journal.
+The host controls tool state, grading, signing and publication. For
+`vllm_offline`, preflight runs a local tokenizer and a resident inference
+worker handles one deployment at a time.
+
+For [`hosted_chat`](../user-guide/workflow-review.md#plan-a-hosted-deployment-offline),
+preflight estimates input size from request bytes plus a declared allowance.
+Collection requires a separate permit for each hosted side and sends the
+model-visible history to the service. The CPU verifier reconstructs each
+request and checks its digest offline. It relies on the collector for
+answers and reported usage. The settings digest cannot identify hidden
+weights.
+
+The verifier restores plan order and replays grading and policy before
+rendering. It relies on signed observations for generation, device facts,
+isolated test output and any tool transitions it cannot recompute.
+
+For an explained report the verifier supplies the profile, approved plan
+and records from one read. The presentation layer derives diagnostic labels
+and conditional usage from those records. The acceptance engine never
+consumes those labels. Numeric grading and its explanation share a single
+comparison rule, including the optional exact decimal method.

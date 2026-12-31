@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import typer
-from rich.console import Console
+from typer.core import TyperOption
 
 from invarlock.cli.guidance import (
     LOCAL_EXAMPLE,
@@ -18,10 +19,13 @@ from invarlock.cli.guidance import (
     report_hint,
     terminal_value,
 )
+from invarlock.cli.schedule_qualification import VerifyCommand
 from invarlock.evaluation_comparison.defaults import DEFAULT_MAX_BOOTSTRAP_DRAWS
 from invarlock.security import enforce_default_security
 
 if TYPE_CHECKING:
+    from rich.console import Console
+
     from invarlock.cli.evaluation_workflow import EvaluationOptions
 
 app = typer.Typer(
@@ -35,7 +39,13 @@ app = typer.Typer(
         "\n" + LOCAL_EXAMPLE + "\n\nFor a signed handoff, see invarlock verify --help."
     ),
 )
-console = Console(markup=False, highlight=False)
+
+
+def _console() -> Console:
+    """Load Rich only for commands that render to the terminal."""
+    from rich.console import Console
+
+    return Console(markup=False, highlight=False)
 
 
 def _setup_result(
@@ -179,7 +189,7 @@ def _run_setup_action(
     else:
         from invarlock.cli.evaluation_output import print_setup_result
 
-        print_setup_result(console, setup_result)
+        print_setup_result(_console(), setup_result)
     if not setup_result["ok"]:
         raise typer.Exit(2)
 
@@ -192,7 +202,7 @@ def _emit_version() -> None:
             from invarlock import __version__ as resolved
         except (ImportError, ModuleNotFoundError):
             resolved = "unknown"
-    console.print(f"InvarLock {terminal_value(resolved)}")
+    _console().print(f"InvarLock {terminal_value(resolved)}")
 
 
 def _version_callback(value: bool) -> None:
@@ -247,10 +257,62 @@ def _root(
         typer.echo(ctx.get_help(), color=ctx.color)
         raise typer.Exit(2)
     enforce_default_security()
+    if os.environ.get("INVARLOCK_NATIVE_CANONICAL", "0") != "0":
+        # Check the requested encoder before opening any evidence or starting work.
+        from invarlock._evidence_pack_values import _native_encoder
+
+        _native_encoder()
+
+
+class EvaluateCommand(WorkflowCommand):
+    """Reject ambiguous service authorization before dispatch."""
+
+    def parse_args(self, ctx: object, args: list[str]) -> list[str]:
+        # Typer can supply its own Context instead of the installed Click type.
+        if not isinstance(ctx, self.context_class):
+            raise TypeError("Expected the command's parser context.")
+        # Let Typer handle help and syntax first. Its parser consumes args,
+        # collapses repeated scalars and can take a flag as a path value.
+        raw = args[: args.index("--")] if "--" in args else args.copy()
+        remaining = super().parse_args(ctx, args)
+        if not ctx.params.get("workflow_service") and not any(
+            arg.partition("=")[0] == "--workflow-service" for arg in raw
+        ):
+            return remaining
+
+        options = {
+            name: param
+            for param in self.params
+            if isinstance(param, TyperOption)
+            for name in param.opts
+        }
+        seen: set[str] = set()
+        for i, arg in enumerate(raw):
+            name, attached, value = arg.partition("=")
+            if name not in options:
+                continue
+            if not attached and i + 1 < len(raw):
+                value = raw[i + 1]
+            if name in seen:
+                problem = f"Supply {name} only once with --workflow-service."
+            elif not options[name].is_flag and (
+                not value.strip() or (not attached and value.startswith("-"))
+            ):
+                problem = f"Supply a value for {name} with --workflow-service."
+            else:
+                seen.add(name)
+                continue
+            typer.echo(
+                json.dumps({"verified": False, "error": problem})
+                if ctx.params.get("json_out") or "--json" in raw
+                else problem
+            )
+            raise typer.Exit(2)
+        return remaining
 
 
 @app.command(
-    cls=WorkflowCommand,
+    cls=EvaluateCommand,
     name="evaluate",
     short_help="Run or import a comparison and create evidence.",
     help=(
@@ -271,7 +333,74 @@ def evaluate(
         dir_okay=False,
         readable=True,
         resolve_path=False,
-        help="Closed evaluation request YAML.",
+        help="Evaluation request YAML or workflow plan JSON with --workflow-trust.",
+    ),
+    workflow_trust: Path | None = typer.Option(
+        None,
+        "--workflow-trust",
+        help="Preapproved workflow plan, inventory and signer.",
+        rich_help_panel="Output and workflow",
+    ),
+    parallel_preflight: bool = typer.Option(
+        False,
+        "--parallel-preflight",
+        help="With workflow --preflight, check the two deployments concurrently on CPU.",
+        rich_help_panel="Output and workflow",
+    ),
+    probe_tool_turn: bool = typer.Option(
+        False,
+        "--probe-tool-turn",
+        help="With workflow --preflight, test whether each native tokenizer distinguishes sampled synthetic calls and observations.",
+        rich_help_panel="Output and workflow",
+    ),
+    check_workers: int | None = typer.Option(
+        None,
+        "--check-workers",
+        min=1,
+        max=16,
+        help="With --workflow-stage checks, bound concurrent isolated CPU checks per batch (default 1).",
+        rich_help_panel="Output and workflow",
+    ),
+    workflow_stage: list[str] | None = typer.Option(
+        None,
+        "--workflow-stage",
+        help="Estimate storage, collect baseline, subject, checks or judge, export frozen inputs with assess, mask reviewer tasks, or publish.",
+        rich_help_panel="Output and workflow",
+    ),
+    workflow_service: list[Path] | None = typer.Option(
+        None,
+        "--workflow-service",
+        metavar="FILE",
+        help="Hosted call permit for one explicit --workflow-stage baseline or subject. Requires --workflow-trust and separate network authorization.",
+        rich_help_panel="Signing and execution authorization",
+    ),
+    journal: Path | None = typer.Option(
+        None,
+        "--journal",
+        help="Persistent workflow checkpoints.",
+        rich_help_panel="Output and workflow",
+    ),
+    resources: Path | None = typer.Option(
+        None,
+        "--resources",
+        help="Local workflow worker inputs.",
+        rich_help_panel="Output and workflow",
+    ),
+    workflow_control: Path | None = typer.Option(
+        None,
+        "--workflow-control",
+        help="Operator drain and cancellation file for a continuous workflow stage.",
+        rich_help_panel="Output and workflow",
+    ),
+    max_batches: int | None = typer.Option(
+        None,
+        "--max-batches",
+        min=1,
+        help=(
+            "Limit new batches in one workflow stage. Continuous stages count "
+            "new session or trial slots."
+        ),
+        rich_help_panel="Output and workflow",
     ),
     signing_key: Path | None = typer.Option(
         None,
@@ -300,8 +429,9 @@ def evaluate(
         False,
         "--preflight",
         help=(
-            "Validate request, authenticated inputs, provider resources, local "
-            "runtime images, key, and destination without workers or publication."
+            "Validate the request and its inputs before publication. Workflow plans "
+            "may start CPU workers to check local artifacts and tokenize inputs. "
+            "Use --workflow-stage storage to estimate sizes without workers."
         ),
         rich_help_panel="Output and workflow",
     ),
@@ -508,6 +638,48 @@ def evaluate(
 ) -> None:
     """Produce the canonical evidence pack described by REQUEST."""
 
+    if (
+        parallel_preflight
+        or probe_tool_turn
+        or workflow_stage
+        or workflow_service
+        or any(
+            v is not None
+            for v in (
+                workflow_trust,
+                check_workers,
+                journal,
+                resources,
+                max_batches,
+                workflow_control,
+            )
+        )
+    ):
+        from invarlock.cli.session_review import execute
+
+        execute(
+            "evaluate",
+            ctx,
+            json_out=json_out,
+            trust=workflow_trust,
+            source=request,
+            # Non-service commands retain the previous last-option behavior.
+            phase=workflow_stage[-1] if workflow_stage else None,
+            journal=journal,
+            resources=resources,
+            maximum=max_batches,
+            control=workflow_control,
+            parallel=parallel_preflight,
+            probe_tool_turn=probe_tool_turn,
+            check_workers=check_workers,
+            key=signing_key,
+            output=output,
+            preflight=preflight,
+            gate=fail_on_policy,
+            **({"service": workflow_service[0]} if workflow_service else {}),
+        )
+        return
+
     from invarlock.cli.evaluation_workflow import (
         EvaluationOptions,
         select_setup_action,
@@ -527,6 +699,7 @@ def evaluate(
         if json_out:
             _echo_setup_json(_setup_result(None, errors=[str(exc)]))
         else:
+            console = _console()
             console.print(f"FAIL {terminal_value(exc)}")
             console.print(
                 "Supply a request file or start with invarlock evaluate --init demo."
@@ -642,6 +815,7 @@ def _run_evaluation(
         if json_out:
             _echo_json(failure.as_json())
         else:
+            console = _console()
             console.print(f"FAIL {terminal_value(failure)}", markup=False)
             evaluation_hint(console, str(failure), mode=initial_mode or "runtime")
         raise typer.Exit(failure.exit_code) from exc
@@ -652,7 +826,7 @@ def _run_evaluation(
     else:
         from invarlock.cli.evaluation_output import print_evaluation
 
-        print_evaluation(console, outcome, preflight=options.preflight)
+        print_evaluation(_console(), outcome, preflight=options.preflight)
     if (
         options.preflight
         and isinstance(result, JudgeWorkflowResult)
@@ -671,11 +845,34 @@ def _run_evaluation(
         _finish_policy_gate(result.policy_verdict)
 
 
+def _workflow_review(evidence: Path, trust: Path | None) -> bool:
+    """Keep incomplete workflow reviews on their own verification error path."""
+    try:
+        (evidence / "workflow.json").lstat()
+    except OSError:
+        if trust is None:
+            return False
+    else:
+        return True
+
+    # This bounded hint only selects the handler. Verification rereads the
+    # recipient's file and checks the complete plan, index and all shards.
+    from invarlock.captured_contracts import json_object, read_file, require_outside
+
+    try:
+        require_outside(trust, evidence)
+        raw = read_file(trust, 64 * 1024)
+        profile = json_object(raw, "trust profile", canonical=False)
+    except (OSError, ValueError, RuntimeError):
+        return False
+    return bool(profile.get("format") == "invarlock/workflow-trust-v1")
+
+
 @app.command(
-    cls=WorkflowCommand,
+    cls=VerifyCommand,
     name="verify",
     short_help="Check evidence against your own trusted inputs.",
-    help="Verify signed evidence offline with your own --trust-profile or individual trust anchors. Inspect unsigned evidence with invarlock report. Verification makes no model calls.",
+    help="Verify signed evidence offline with your own --trust-profile or individual trust anchors. To compare schedules, pass a requirements file and repeat --workflow-run. Inspect unsigned evidence with invarlock report. Verification makes no model calls.",
 )
 def verify(
     ctx: typer.Context,
@@ -683,18 +880,26 @@ def verify(
         ...,
         metavar="EVIDENCE",
         exists=True,
-        file_okay=False,
+        file_okay=True,
         dir_okay=True,
         readable=True,
         resolve_path=False,
-        help="Canonical evidence-pack directory.",
+        help="Evidence directory or a recipient requirements file for --workflow-run.",
+    ),
+    workflow_run: list[str] | None = typer.Option(
+        None,
+        "--workflow-run",
+        metavar="NAME=EVIDENCE",
+        help="Compare signed workflow runs against independent schedule requirements. Repeat for each named run.",
+        rich_help_panel="Recipient verification",
     ),
     trust_profile: Path | None = typer.Option(
         None,
         "--trust-profile",
         help=(
-            "Closed native, captured, or judge recipient trust profile. Explicit trust-anchor "
-            "options cannot be mixed with this profile."
+            "Native, captured, judge or workflow recipient trust profile. Explicit "
+            "trust-anchor options cannot be mixed with this profile. For workflow "
+            "reviews, check policy_result even when verification exits zero."
         ),
         rich_help_panel="Recipient verification",
     ),
@@ -772,8 +977,8 @@ def verify(
         "--expected-request-digest",
         envvar="INVARLOCK_EXPECTED_REQUEST_DIGEST",
         help=(
-            "Independent expected normalized request digest; required when either "
-            "side uses llama_cpp."
+            "Pin the normalized request digest when either side uses "
+            "llama_cpp or vllm_offline."
         ),
         rich_help_panel="Independent trust anchors",
     ),
@@ -797,6 +1002,18 @@ def verify(
         help="Stable identity asserted by the independent verifier.",
         rich_help_panel="Recipient verification",
     ),
+    html: Path | None = typer.Option(
+        None,
+        "--html",
+        help="For workflow evidence, render an offline report from this verification.",
+        rich_help_panel="Recipient verification",
+    ),
+    insights: Path | None = typer.Option(
+        None,
+        "--insights",
+        help="For workflow evidence, save the verified workflow profile as JSON.",
+        rich_help_panel="Recipient verification",
+    ),
     allow_installed_scorers: bool = typer.Option(
         False,
         "--allow-installed-scorers",
@@ -816,6 +1033,33 @@ def verify(
     ),
 ) -> None:
     """Verify EVIDENCE without trusting its own policy or runtime declarations."""
+
+    if workflow_run or evidence.is_file():
+        from invarlock.cli.schedule_qualification import qualify
+
+        qualify(evidence, workflow_run or [], _command_line_options(ctx), json_out)
+        return
+
+    if (
+        html is not None
+        or insights is not None
+        or _workflow_review(evidence, trust_profile)
+    ):
+        from invarlock.cli.session_review import execute
+
+        execute(
+            "verify",
+            ctx,
+            json_out=json_out,
+            trust=trust_profile,
+            source=evidence,
+            receipt=receipt,
+            verifier_signing_key=verifier_signing_key,
+            verifier_identity=verifier_identity,
+            html=html,
+            insights=insights,
+        )
+        return
 
     from invarlock.captured_reporting import (
         CapturedReportError,
@@ -882,7 +1126,7 @@ def verify(
             from invarlock.cli.verification_output import print_verification_error
 
             print_verification_error(
-                console,
+                _console(),
                 exc,
                 evidence=evidence,
                 captured=captured,
@@ -895,7 +1139,7 @@ def verify(
     else:
         from invarlock.cli.verification_output import print_verification
 
-        print_verification(console, result)
+        print_verification(_console(), result)
 
 
 @app.command(
@@ -905,6 +1149,13 @@ def verify(
     help="Read the recorded policy result and checks. Use --explain for full details or --html to share a report.",
 )
 def report(
+    ctx: typer.Context,
+    trust_profile: Path | None = typer.Option(
+        None,
+        "--trust-profile",
+        help="Independent trust inputs for a workflow review.",
+        rich_help_panel="Output and workflow",
+    ),
     evidence: Path = typer.Argument(
         ...,
         metavar="EVIDENCE",
@@ -942,14 +1193,15 @@ def report(
     explain: bool = typer.Option(
         False,
         "--explain",
-        help="Show the full comparison, checks and evidence bindings.",
+        help="Show the comparison and evidence bindings. Workflow reviews add per-variant findings and paired usage.",
         rich_help_panel="Output and workflow",
     ),
     case_id: list[str] | None = typer.Option(
         None,
         "--case-id",
         help=(
-            "Show a retained case from any evidence family. Select up to 50 unique IDs."
+            "Show a retained case from any evidence family. Select up to 50 unique IDs. "
+            "For workflows use the exact workflow/scenario/variant ID."
         ),
         rich_help_panel="Output and workflow",
     ),
@@ -999,6 +1251,22 @@ def report(
 ) -> None:
     """Render EVIDENCE without changing any evidence-pack byte."""
 
+    if trust_profile is not None or _workflow_review(evidence, None):
+        from invarlock.cli.session_review import execute
+
+        execute(
+            "report",
+            ctx,
+            json_out=json_out,
+            trust=trust_profile,
+            source=evidence,
+            html=html,
+            insights=insights,
+            explain=explain,
+            case_ids=tuple(case_id or ()),
+        )
+        return
+
     if include_scored_answers or any(
         value is not None
         for value in (review_context, package, retained_receipt, receipt_expectations)
@@ -1043,6 +1311,7 @@ def report(
                     )
                 )
             else:
+                console = _console()
                 console.print(f"FAIL {terminal_value(exc)}")
                 report_hint(console, str(exc))
             raise typer.Exit(2) from exc
@@ -1051,7 +1320,7 @@ def report(
         else:
             from invarlock.cli.report_output import print_handoff
 
-            print_handoff(console, handoff, SHARING_NOTICE)
+            print_handoff(_console(), handoff, SHARING_NOTICE)
         return
 
     from invarlock.evidence_reporting import (
@@ -1082,14 +1351,14 @@ def report(
         else:
             from invarlock.cli.report_output import print_report_error
 
-            print_report_error(console, exc)
+            print_report_error(_console(), exc)
         raise typer.Exit(exc.exit_code) from exc
     if json_out:
         _echo_json(result.as_json())
     else:
         from invarlock.cli.report_output import print_report
 
-        print_report(console, result, detailed=explain or bool(case_id))
+        print_report(_console(), result, detailed=explain or bool(case_id))
 
 
 def main() -> None:

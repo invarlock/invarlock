@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import json
+import os
 import shlex
 from pathlib import Path
 from textwrap import fill
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import typer
-from rich.console import Console
 from typer.core import TyperArgument, TyperCommand, TyperGroup
+
+if TYPE_CHECKING:
+    from rich.console import Console
 
 LOCAL_EXAMPLE = (
     "Try it offline with synthetic results in a new directory\n"
@@ -72,6 +76,18 @@ class WorkflowCommand(TyperCommand):
 
 class CoreCommandGroup(TyperGroup):
     """Keep the public journey in semantic order."""
+
+    def invoke(self, ctx: Any) -> Any:
+        if os.environ.get("INVARLOCK_NATIVE_CANONICAL", "0") == "0":
+            return super().invoke(ctx)
+        from invarlock._evidence_pack_values import NativeEncoderError
+
+        try:
+            return super().invoke(ctx)
+        except NativeEncoderError as exc:
+            # A failed encoder cannot serialize its own error response.
+            typer.echo(json.dumps({"verified": False, "error": str(exc)}))
+            raise typer.Exit(2 if ctx.invoked_subcommand == "evaluate" else 4) from None
 
     def list_commands(self, ctx: object) -> list[str]:
         return ["evaluate", "verify", "report"]

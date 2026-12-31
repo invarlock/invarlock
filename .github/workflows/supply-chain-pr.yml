@@ -39,6 +39,7 @@ jobs:
       - name: Audit maintained dependency locks
         run: |
           python scripts/security/build_hardened_accelerate_wheel.py bootstrap
+          python scripts/security/build_restricted_pillow_wheel.py --all
           python scripts/security/cve_audit.py \
             --out-json artifacts/supply-chain/cve-audit.json \
             --out-md artifacts/supply-chain/cve-audit.md
@@ -416,7 +417,7 @@ jobs:
           python scripts/security/run_pip_audit.py \
             --path "${{ steps.hf_surface.outputs.site_packages }}" \
             --installed-lock requirements/workflows/hf-py313.txt \
-            --installed-lock-sha256 01ce04d71b1ef422b9ea197afe70f6e4c5cbac39d7b9b6071480fc0de3c03d2b \
+            --installed-lock-sha256 51094799170768b71eb08e898de1b7e151f31fb751a7119a50c2fae3d75a6be7 \
             --installed-bootstrap-lock requirements/workflows/pip-bootstrap.txt \
             --installed-bootstrap-lock-sha256 83f164dd16db87cf6dc09eff6085fe709d93ca874f9ba61f49c8bb4a26b0e4d2 \
             --installed-project-wheel dist/*.whl \

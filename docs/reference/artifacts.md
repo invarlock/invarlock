@@ -21,7 +21,7 @@ The checksum list covers 22 payload files. The manifest binds that list
 and the payload references. The signature authenticates the manifest.
 Each optional observation adds one payload and one checksum entry.
 
-[![Six input identities, fifteen evidence files and one paired-record file form the required payload. The verifier signs a separate receipt.](../assets/reference-evidence-dependency.svg)](../assets/reference-evidence-dependency.svg)
+[![Six input identities, fifteen evidence files and one paired-record file form the required payload. For llama.cpp or offline vLLM the verifier must supply the approved request digest. The verifier signs a separate receipt.](../assets/reference-evidence-dependency.svg)](../assets/reference-evidence-dependency.svg)
 
 ## Directory layout
 
@@ -290,9 +290,10 @@ receipt.
 Multiple verifiers can issue separate receipts for the same immutable manifest.
 They can use distinct verifier identities and keys. Each must independently
 supply the expected artifact, schedule, policy, runtime, and evidence-signer
-anchors, plus the normalized-request anchor required for GGUF evidence. The
-policy bytes must match the policy material already bound by the pack; a
-different policy requires a newly evaluated evidence bundle.
+anchors. Include the normalized-request digest if either side uses
+`llama_cpp` or `vllm_offline`. The policy bytes must match the policy
+material already bound by the pack. A different policy requires a newly
+evaluated evidence bundle.
 
 ## Related documentation
 

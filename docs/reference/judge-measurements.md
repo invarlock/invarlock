@@ -329,12 +329,16 @@ inspected without editing the import example.
 The core `invarlock.judge_measurements` module exposes
 `collect_configured` for installed execution and a lower-level `collect` API for
 callers that construct their own Inspect model. Both use the same admitted-call
-checkpoint. Installed live collection requires exactly Inspect `0.3.263`,
-OpenAI `3.13.0`, Anthropic `1.6.0`, Google Gen AI `2.24.0`, and
-`httpx==0.28.1` and `httpx2==2.12.0`. It supports pinned Inspect integrations for `openai/`,
-`anthropic/`, `google/`, and `openrouter/` graders with one attempt per trial,
-zero collector retries, no tools or Inspect result cache, and no inherited model
-settings.
+checkpoint.
+
+For live collection, the `judge` extra pins Inspect `0.3.263`,
+`httpx==0.28.1` and `httpx2==2.12.0`. It supplies OpenAI `3.13.0`,
+Anthropic `1.6.0` and Google Gen AI `2.24.0`. Preflight checks Inspect, both
+HTTP clients and the SDK selected by the grader prefix. Supported prefixes
+are `openai/`, `anthropic/`, `google/` and `openrouter/`. The collector makes
+one attempt per trial with no retries, tools, Inspect result cache or
+inherited model settings.
+
 If a provider returns after `request_timeout_seconds`, Inspect collection
 records an ambiguous timeout even when the response contains a rating. An
 admitted call without a retained result is also ambiguous. Neither case is
@@ -447,7 +451,8 @@ available SDK cost fields support accounting, but do not verify a provider invoi
 ## Native local judge collection
 
 Select `runtime-provider-judge` to grade frozen text with a local
-`hf_transformers` checkpoint or `llama_cpp` GGUF artifact. The judge is distinct
+`hf_transformers` checkpoint, `llama_cpp` GGUF artifact or
+[offline vLLM text profile](runtime-providers.md#offline-vllm-text). The judge is distinct
 from the baseline and subject models whose answers it grades. This profile runs
 the judge through InvarLock's authenticated native runtime, with local model
 files, a pinned OCI image and network-disabled execution. No hosted SDK,
@@ -471,20 +476,26 @@ The separate collection configuration requires exactly three fields.
 ```
 
 The two reservations above cover one case, two sides and one 128-token rating
-per side. Both bounds must cover the complete planned schedule. This collector
-retains one source per trial, so collection supports at most 1,000 trials,
-or 500 cases with one rating per side. Context size,
-seed, batch size and timeout belong to the authenticated model runtime settings.
+per side. Both bounds must cover the complete planned schedule. For more than
+1,000 planned trials the local collector groups consecutive trials into
+at most 1,000 sources of up to 16 trials each. Every trial retains its
+identity. A source must still fit 16 MiB and the measurement budget can
+bind earlier. Grouping does not increase the number of independent units
+or change the analysis. Only `vllm_offline` permits physical batching.
+Its native judge uses the batch profile and submits at most 16 trials per
+source. Strict generation still requires `batch_size=1`. Context size, seed,
+batch size and timeout belong to the authenticated model runtime settings.
 This profile rejects the hosted `invocation_timeout_seconds` option. The private
-request workspace holds a separate admission and retained result for each trial.
-Completed trials are reusable for unchanged inputs. An admission without its
-result is ambiguous and cannot silently execute again. Retained measurements
-are bounded to 384 MiB, including duplicated observations and outputs. Before
-each new inference, the collector counts exact retained bytes and reserves a
-48 MiB allowance for the next trial, including its 16 MiB source, JSON
-escaping and repeated trial data, plus a 1 MiB envelope. At eight or more
-planned trials, the worst-case total exceeds 384 MiB. Supply durable
-checkpoints through the CLI workspace or the SDK checkpoint directory.
+request workspace holds a separate admission and result for each source.
+An offline vLLM source can group trials even on small schedules. Completed
+sources are reusable for unchanged inputs. An admission without its result
+is ambiguous and cannot silently execute again. Retained measurements are
+bounded to 384 MiB, including duplicated observations and outputs. Before
+admitting another source, the collector counts exact retained bytes and
+reserves 48 MiB for the next 16 MiB source, JSON escaping and repeated trial
+data, plus a 1 MiB envelope. At eight or more planned sources, the worst-case
+total exceeds 384 MiB. Supply durable checkpoints through the CLI workspace
+or the SDK checkpoint directory.
 This incremental reservation allows larger schedules when actual outputs are
 small. If another source cannot fit, collection stops before the next admission,
 preserves completed shards, and does not publish incomplete evidence.
@@ -515,8 +526,8 @@ the frozen-answer collection and existing `judge_import` route, transferring the
 unchanged runs, plan, measurements and analysis policy for publication.
 See the
 [runnable local judge example](https://github.com/invarlock/invarlock/blob/main/examples/native-local-judge/README.md)
-for both providers, container setup and generation of complete frozen-answer v3
-request files. Its fixture pair demonstrates setup only.
+for the HF Transformers and llama.cpp fixtures, container setup and generation
+of complete frozen-answer v3 request files. These fixtures demonstrate setup only.
 
 The plan declares `judge.model_identity.kind: local_weights` and binds
 `weights_sha256` to `artifact_identity_sha256` of the complete canonical artifact
@@ -627,6 +638,13 @@ request, response, endpoint and normalized ratings to the frozen plan. Completed
 checkpoints can be reused unchanged. An admitted request without its retained
 result is ambiguous and cannot be automatically repeated. Replay, verification
 and reporting remain offline and need only core InvarLock.
+
+A reply can contain plausible rating text alongside an explicit refusal,
+filter indicator or provider error. The compatible collector records such
+an exchange as an unsuccessful trial. A current verifier rejects it if the
+retained attempt instead claims a completed rating. Preserve earlier
+records and their pinned reader for historical review. Do not reuse a
+contradictory response as a new rating.
 
 The authored service family and returned model identifiers or fingerprints are
 service observations. They do not establish the underlying weights, backend
@@ -897,7 +915,8 @@ increasing the number of independent cases.
 | Live collector attempts per trial | 1 |
 | Normalized request or retained response | 1 MiB |
 | OpenAI-compatible HTTP response body | 2 MiB |
-| Direct local or OpenAI-compatible collection | 1,000 planned calls |
+| Direct local collection | Up to 16,000 planned trials in 1,000 bounded sources |
+| OpenAI-compatible collection | 1,000 planned calls |
 | One retained expanded model event | 2 MiB |
 | One retained source shard / source shards | 16 MiB / 1,000 |
 | Canonical plan / measurements | 64 MiB / 384 MiB |

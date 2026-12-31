@@ -9,7 +9,12 @@ from packaging.requirements import Requirement
 from packaging.version import Version
 
 ROOT = Path(__file__).resolve().parents[2]
-FLOORS = {"filelock": "4.5.1", "setuptools": "84.1.0", "semver": "3.1.3"}
+FLOORS = {
+    "docutils": "0.23.1",
+    "filelock": "4.5.1",
+    "setuptools": "84.1.0",
+    "semver": "3.1.3",
+}
 
 
 @pytest.mark.parametrize("name,minimum", FLOORS.items())
@@ -29,6 +34,18 @@ def test_maintained_dependency_locks_meet_security_floor(name, minimum):
         if Version(version) < Version(minimum)
     }
     assert not stale, stale
+
+
+@pytest.mark.parametrize("profile", ["lm-evaluation-harness", "openai-evals-runtime"])
+@pytest.mark.parametrize("suffix", ["", "-cu129"])
+def test_evaluator_images_pin_patched_pyarrow(profile, suffix):
+    # PyArrow belongs to the evaluator overlays, outside the core uv lock.
+    path = ROOT / "requirements/workflows" / f"{profile}-py312{suffix}.txt"
+    versions = re.findall(r"(?m)^pyarrow==([^\s]+)", path.read_text())
+    assert len(versions) == 1
+    assert Version(versions[0]) >= Version("26.0.1")
+    constraints = (ROOT / "requirements/security-constraints.in").read_text()
+    assert "pyarrow>=26.0.1" in constraints.splitlines()
 
 
 def test_resolution_constraints_preserve_security_floors():

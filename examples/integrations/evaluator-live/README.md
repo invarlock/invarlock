@@ -91,7 +91,7 @@ Mac or `cpu` for an admitted CPU run. Set the worker deadline only in
 timeout in `configuration`. Changing the limits, configuration, corpus or
 policy changes the protocol identity.
 
-The CUDA runtime uses `lm-eval[hf]==0.4.12`, `transformers==5.14.1`,
+The CUDA runtime uses `lm-eval[hf]==0.4.12`, `transformers==5.25.1`,
 `torch==2.13.0+cu130`, `accelerate==1.14.0+invarlock.1`, and
 `sentencepiece==0.2.2`. Build the hardened Accelerate wheel using the repository's
 [development setup](../../../CONTRIBUTING.md#development-setup). Retain the full

@@ -25,10 +25,10 @@ from invarlock.judge_measurement_types import (
     JudgeMeasurementPlan,
     JudgeMeasurements,
 )
+from invarlock.judge_measurements._plan_contract import _PlanSnapshot
 from invarlock.judge_measurements.contracts import (
     JudgeMeasurementContractError,
     canonical_payload,
-    measurement_plan_digest,
     validate_measurements,
 )
 from invarlock.judge_measurements.statistics import (
@@ -146,6 +146,12 @@ def validate_analysis_policy(
     value: JudgeAnalysisPolicyDocument, *, plan: JudgeMeasurementPlan
 ) -> None:
     """Validate a complete standalone policy and its approved plan binding."""
+    _validate_analysis_policy(value, _PlanSnapshot(plan))
+
+
+def _validate_analysis_policy(
+    value: JudgeAnalysisPolicyDocument, plan: _PlanSnapshot
+) -> None:
     try:
         payload = canonical_payload(value)
     except (TypeError, ValueError) as exc:
@@ -167,7 +173,7 @@ def validate_analysis_policy(
     for field in ("comparison_family_size", "minimum_units"):
         if type(value[field]) is not int:
             raise JudgeMeasurementContractError(f"{field} must be a strict integer")
-    if value["plan_sha256"] != measurement_plan_digest(plan):
+    if value["plan_sha256"] != plan.sha256:
         raise JudgeMeasurementContractError(
             "judge analysis policy does not bind the supplied plan"
         )
@@ -177,7 +183,13 @@ def decode_analysis_policy(
     value: JudgeAnalysisPolicyDocument, *, plan: JudgeMeasurementPlan
 ) -> JudgeAnalysisPolicy:
     """Decode all explicit wire fields into the immutable arithmetic policy."""
-    validate_analysis_policy(value, plan=plan)
+    return _decode_analysis_policy(value, _PlanSnapshot(plan))
+
+
+def _decode_analysis_policy(
+    value: JudgeAnalysisPolicyDocument, plan: _PlanSnapshot
+) -> JudgeAnalysisPolicy:
+    _validate_analysis_policy(value, plan)
     return JudgeAnalysisPolicy(
         direction=value["direction"],
         allowed_degradation=Decimal(value["allowed_degradation"]),
@@ -364,6 +376,22 @@ def analyze_measurements(
     validate_measurements(
         measurements, plan, baseline_run=baseline_run, subject_run=subject_run
     )
+    return _analyze_validated(
+        plan,
+        measurements,
+        policy,
+        measurements_sha256=hashlib.sha256(canonical_payload(measurements)).hexdigest(),
+    )
+
+
+def _analyze_validated(
+    plan: JudgeMeasurementPlan,
+    measurements: JudgeMeasurements,
+    policy: JudgeAnalysisPolicy,
+    *,
+    measurements_sha256: str,
+) -> JudgeAnalysisResult:
+    """Compute statistics after replay, using the digest of those exact inputs."""
     if (
         policy.plan_sha256 is not None
         and policy.plan_sha256 != measurements["plan_sha256"]
@@ -429,7 +457,7 @@ def analyze_measurements(
         gates, decision, reasons = _interval_decision(effect, subject, policy)
     return JudgeAnalysisResult(
         plan_sha256=measurements["plan_sha256"],
-        measurements_sha256=hashlib.sha256(canonical_payload(measurements)).hexdigest(),
+        measurements_sha256=measurements_sha256,
         policy=policy,
         sampling_basis=plan["sampling"]["basis"],
         counts=counts,

@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import json
-from typing import Any
-
-from .formatting import display_label, escape
+from .formatting import _detail_content, display_label, escape
 from .handoff import _handoff_footer, _review_navigation
 from .html_assets import (
     _APPENDIX_STYLE,
@@ -20,40 +17,6 @@ from .html_metrics import _metric_html, _results_overview
 from .html_review import _appendix_header, _appendix_support, _standalone_intro
 from .interpretation import _evidence_sections, decision_label
 from .views import MetricView, ReportView
-
-
-def _detail_content(data: Any) -> str:
-    # Preview text is intentionally not necessarily JSON: bounded walkers may
-    # insert elision markers. Escape it directly rather than parsing it.
-    if (
-        isinstance(data, dict)
-        and data.get("preview_only") is True
-        and isinstance(data.get("text"), str)
-    ):
-        note = str(
-            data.get("note", "Bounded preview; full values remain in the evidence.")
-        )
-        limits = data.get("limits", {})
-        return (
-            "<p>"
-            + escape(note)
-            + "</p><pre>"
-            + escape(data["text"])
-            + '</pre><p class="scope">Preview limits: '
-            + escape(
-                json.dumps(limits, ensure_ascii=False, sort_keys=True, allow_nan=False)
-            )
-            + "</p>"
-        )
-    return (
-        "<pre>"
-        + escape(
-            json.dumps(
-                data, ensure_ascii=False, indent=2, sort_keys=True, allow_nan=False
-            )
-        )
-        + "</pre>"
-    )
 
 
 def _evidence_details(view: ReportView, labels: dict[str, str]) -> str:

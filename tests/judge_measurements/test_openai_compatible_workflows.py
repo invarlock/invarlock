@@ -494,6 +494,26 @@ def test_endpoint_functional_controls_collect_replay_verify_and_report(
     assert html.is_file()
 
 
+def test_standalone_collection_rechecks_permission_after_preflight(
+    tmp_path, monkeypatch, transport
+):
+    from invarlock.judge_measurements import openai_compatible
+    from invarlock.judge_measurements.workflow import evaluate_judge_request
+
+    request = stage(tmp_path, "v3")
+    preview = preflight_judge_request(request).payload
+    assert preview["ready"] and preview["collection_environment"]["network_authorized"]
+
+    monkeypatch.delenv("INVARLOCK_ALLOW_JUDGE_NETWORK")
+    monkeypatch.setattr(openai_compatible, "network_policy_allows", lambda: False)
+    monkeypatch.setattr(native_workflow, "network_policy_allows", lambda: False)
+    with pytest.raises(JudgeWorkflowError, match="allowed network policy"):
+        evaluate_judge_request(request, signing_key=None, unsigned=True)
+    assert not transport
+    assert not request.workspace.exists()
+    assert not request.evidence.exists()
+
+
 @pytest.mark.parametrize("route", ["v3", "captured", "native"])
 def test_endpoint_execution_requires_network_authorization_before_side_effects(
     tmp_path, monkeypatch, route

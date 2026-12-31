@@ -37,6 +37,7 @@ def test_single_distribution_owns_all_first_party_provider_entry_points() -> Non
     assert set(entry_points) == {
         "hf_transformers",
         "hf_vision_text",
+        "vllm_offline",
         "llama_cpp",
         "tensorrt_llm",
     }

@@ -47,7 +47,7 @@ def capture(tmp_path, monkeypatch):
     monkeypatch.setattr(module.os, "environ", dict(module.os.environ))
     versions = {
         "torch": "2.13.0+cpu",
-        "transformers": "5.14.1",
+        "transformers": "5.25.1",
         "inspect-ai": "0.3.254",
         "lm-eval": "0.4.12+invarlock.exactmatch.1",
     }

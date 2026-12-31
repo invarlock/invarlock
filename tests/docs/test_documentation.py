@@ -91,6 +91,7 @@ EXPECTED_DOC_PAGES = {
     "user-guide/modelkit-handoff.md",
     "user-guide/runtime-providers.md",
     "user-guide/schedule-and-policy.md",
+    "user-guide/workflow-review.md",
     "user-guide/troubleshooting.md",
     "user-guide/verification-failure-lab.md",
 }
@@ -177,6 +178,35 @@ def test_readme_repository_resources_are_relative_and_exist() -> None:
         assert REPO_ROOT.joinpath(urlsplit(url).path).exists(), url
 
 
+def test_readme_logo_preserves_dark_source_and_light_fallback() -> None:
+    rendered = MarkdownIt("commonmark").render(_read("README.md"))
+    start = rendered.index("<picture>")
+    end = rendered.index("</picture>", start) + len("</picture>")
+    picture = ElementTree.fromstring(rendered[start:end])
+    assert [node.tag for node in picture] == ["source", "source", "img"]
+    dark, light, fallback = picture
+    assert dark.get("media") == "(prefers-color-scheme: dark)"
+    assert dark.get("srcset") == "docs/assets/invarlock-logo-dark.svg"
+    assert light.get("media") == "(prefers-color-scheme: light)"
+    assert (
+        light.get("srcset") == fallback.get("src") == "docs/assets/invarlock-logo.svg"
+    )
+    assert fallback.get("alt") == "InvarLock"
+
+
+def test_readme_ci_badge_tracks_main_pushes() -> None:
+    workflow = "ci.yml"
+    assert (REPO_ROOT / ".github/workflows" / workflow).is_file()
+    url = f"https://github.com/invarlock/invarlock/actions/workflows/{workflow}"
+    images = [
+        ElementTree.fromstring(tag)
+        for tag in re.findall(r'<img alt="CI" [^>]+/>', _read("README.md"))
+    ]
+    assert [image.get("src") for image in images] == [
+        f"{url}/badge.svg?branch=main&event=push"
+    ]
+
+
 def test_readme_links_to_the_schema_valid_public_request() -> None:
     readme = _read("README.md")
     request_url = "[import request](examples/request.yaml)"
@@ -198,7 +228,8 @@ def test_readme_leads_with_a_runnable_workflow_and_scoped_capabilities() -> None
     readme = _read("README.md")
     intro, quickstart = readme.split("## Quickstart", 1)
     quickstart, preview = quickstart.split("## Read the report", 1)
-    preview, rest = preview.split("## Worked example", 1)
+    preview, rest = preview.split("## Compare workflows", 1)
+    comparison, rest = rest.split("## Mistral case study", 1)
     worked, workflows = rest.split("## Choose a workflow", 1)
     assert "git clone" in quickstart and "cd invarlock" in quickstart
     assert "python -m pip install ." in quickstart
@@ -213,11 +244,26 @@ def test_readme_leads_with_a_runnable_workflow_and_scoped_capabilities() -> None
     assert 'src="docs/assets/quickstart-report.png"' in preview
     assert "verification.receipt.json" in preview and "evidence.html" in preview
     assert "Mistral" not in intro + quickstart + preview
-    assert "Mistral" in worked and "**Release decision**" in worked
-    assert "cd client-review\npython build.py" in worked
-    assert "docs/assets/mistral-review.mp4?raw=true" in worked
-    demo = worked.split("<details>", 1)[1].split("</details>", 1)[0]
-    assert 'src="docs/assets/mistral-review.gif"' in demo
+    assert "[12-second demo](#compare-workflows)" in intro
+    for anchor in (
+        "worked-example",
+        "inspect-real-retained-examples",
+        "mistral-example",
+    ):
+        assert f'id="{anchor}"' in comparison
+    assert "docs/user-guide/workflow-review.md#try-a-small-review" in comparison
+    assert "--reject" in comparison
+    assert 'media="(prefers-reduced-motion: reduce)"' in comparison
+    assert 'srcset="docs/assets/workflow-review.png"' in comparison
+    demo = comparison.split("<details>", 1)[1].split("</details>", 1)[0]
+    assert "12 seconds" in demo
+    assert 'src="docs/assets/workflow-review.gif"' in demo
+    assert "docs/assets/workflow-review.mp4?raw=true" in comparison
+    assert "mistral-review.gif" not in readme
+    assert "<details>" not in worked and "<img" not in worked
+    assert "](docs/assets/mistral-review.mp4?raw=true)" in worked
+    assert "](examples/hosted-service/references/mistral-7b-http/README.md)" in worked
+    assert "](examples/client-review/README.md#look-past-the-average)" in worked
     assert (
         "docs/user-guide/captured-results.md#use-the-three-built-in-scorers"
         in workflows
@@ -564,6 +610,7 @@ def test_workflow_diagram_tracks_current_transactions() -> None:
         "captured records",
         "hosted-service runs",
         "frozen answers",
+        "workflow plan",
         "invarlock evaluate",
         "exact match · normalized nll · judge",
         "native, captured and judge evidence keep their own contracts",
@@ -618,6 +665,19 @@ def test_diagrams_have_accessible_names_and_descriptions() -> None:
             assert (element.text or "").strip(), filename
 
 
+def test_native_diagrams_show_both_request_digest_requirements() -> None:
+    for filename in (
+        "evidence-signer-verifier-trust.svg",
+        "reference-evidence-dependency.svg",
+    ):
+        svg = ElementTree.parse(REPO_ROOT / "docs/assets" / filename)
+        labels = " ".join(t.text or "" for t in svg.findall(".//{*}text"))
+        description = svg.findtext("{*}desc", default="")
+        for text in (labels, description):
+            assert "request digest" in text.lower(), filename
+            assert "llama.cpp" in text and "offline vLLM" in text, filename
+
+
 def test_native_inventory_diagram_matches_contract_and_fixture() -> None:
     from invarlock.evidence_pack_contract import (
         EVIDENCE_PATHS,
@@ -670,6 +730,35 @@ def test_released_quickstarts_match_installed_version_without_branch_fallback() 
     assert "archive/refs/heads/" not in text
     assert "invarlock==0.15.0" not in text
     assert "local build" in text.lower()
+
+
+def test_judge_collection_guides_list_the_pinned_http_clients() -> None:
+    project = tomllib.loads(_read("pyproject.toml"))["project"]
+    extra = project["optional-dependencies"]["judge"]
+    clients = [pin for pin in extra if pin.startswith(("httpx==", "httpx2=="))]
+    assert len(clients) == 2
+    for path in (
+        "docs/reference/judge-measurements.md",
+        "examples/judge-measurements/README.md",
+        "examples/judge-measurements/collection.md",
+        "examples/native-judge/README.md",
+    ):
+        guide = _read(path)
+        for pin in clients:
+            assert f"`{pin}`" in guide, (path, pin)
+
+
+def test_native_judge_starter_links_to_request_and_recipient_sections() -> None:
+    guide = _read("examples/native-judge/README.md")
+    reference = "docs/reference/judge-measurements.md"
+    url = f"https://github.com/invarlock/invarlock/blob/main/{reference}"
+    for section in (
+        "Frozen-answer requests and preflight",
+        "Replay, authentication and acceptance",
+    ):
+        assert f"## {section}\n" in _read(reference)
+        fragment = section.lower().replace(",", "").replace(" ", "-")
+        assert f"]({url}#{fragment})" in guide
 
 
 def test_captured_guide_describes_the_actual_trust_and_json_cutover() -> None:

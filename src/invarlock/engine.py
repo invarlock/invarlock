@@ -9,6 +9,7 @@ runtime-provider ABI.
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from invarlock import workflows
 from invarlock.acceptance_attestation import (
     ACCEPTANCE_PREDICATE_FORMAT,
     ACCEPTANCE_PREDICATE_TYPE,
@@ -396,4 +397,5 @@ __all__ = [
     "write_run",
     "write_runtime_import_paired_records",
     "write_runtime_import_side",
+    "workflows",
 ]

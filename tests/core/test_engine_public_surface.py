@@ -26,6 +26,7 @@ def test_engine_exports_only_supported_transactions_and_provider_contracts() -> 
     )
     assert not hasattr(engine, "CLIENT_REVIEW_CONTEXT_FORMAT")
     assert set(engine.__all__) == {
+        "workflows",
         "CLIENT_REVIEW_CONTEXT_FORMAT_V2",
         "export_client_review",
         "ClientReviewError",

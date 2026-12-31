@@ -1,0 +1,182 @@
+{
+  "cp312-cp312-macosx_10_13_x86_64": {
+    "derived_sha256": "d0eb8188009bf58b6d4db2f7c09121e864a138318eca09a87cac51e8119ed79c",
+    "sha256": "67c8d44ad89fa7eb88de5d6ef6199b1e03dd24974f85a67639fc8badb801fe79",
+    "url": "https://files.pythonhosted.org/packages/7a/b8/58d79332229482eb0d27c82973850808c19d37e5bdc14443d3417bd373f5/pillow-13.0.0-cp312-cp312-macosx_10_13_x86_64.whl"
+  },
+  "cp312-cp312-macosx_11_0_arm64": {
+    "derived_sha256": "2d41d56741ea39e127af368def2fd592a55a228852edf27cb0d220bce4995b5a",
+    "sha256": "fc481f742ccda20e9ed760b8f978dff50f2a4e9bc253ac167fb0a05b0783ef52",
+    "url": "https://files.pythonhosted.org/packages/39/4b/f2ed53d83aa44ac19599ac0a54897f867fafb95f406980d1e24083f8cbe3/pillow-13.0.0-cp312-cp312-macosx_11_0_arm64.whl"
+  },
+  "cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64": {
+    "derived_sha256": "8465b88feed284d8c037e086334bfb999ce3e5b56c2e40334e516f6635900614",
+    "sha256": "8bf295fe459343bc6093c8e5e0df60bfa189e0fcb775a22e2c2488fdeccc6c0d",
+    "url": "https://files.pythonhosted.org/packages/3b/bb/9e30e8ed18c20800ee327a12107d5249ad8dc444867b3adfcc21654e3c71/pillow-13.0.0-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl"
+  },
+  "cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64": {
+    "derived_sha256": "6e58bf24dd4771479002e0fd88253d92617940768be749fdda92034acad947a8",
+    "sha256": "42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca",
+    "url": "https://files.pythonhosted.org/packages/e6/99/fdf65cc539e266ab93546c261bdf98411fe165c6e4e13f9dbf597097192b/pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+  },
+  "cp312-cp312-musllinux_1_2_aarch64": {
+    "derived_sha256": "6348d4a50a329a07beda7fefdc455e55f3cd791b3bbbf33524931fb4a8c197e0",
+    "sha256": "4bd024d567eca931b668978d672dba914d4b8e2628e2c3073a2ad178de8a2620",
+    "url": "https://files.pythonhosted.org/packages/26/9b/f38b7c4d8f599537e2d1a6d546cec9beef7536ff8f5c49a3f9c78179d8ac/pillow-13.0.0-cp312-cp312-musllinux_1_2_aarch64.whl"
+  },
+  "cp312-cp312-musllinux_1_2_x86_64": {
+    "derived_sha256": "4587d4fcf6733c7e4800eef01e4e400a8afcda22b97125ee06fb9099d1d0e79a",
+    "sha256": "23edf4ec4b6f4f240e8df6e4985e9ee2ced86474632433e55fb1e2548744bf40",
+    "url": "https://files.pythonhosted.org/packages/a8/7c/45ee28531f89ee4582967d8a17f7a26d71ca64cd902b93c269590cd60a00/pillow-13.0.0-cp312-cp312-musllinux_1_2_x86_64.whl"
+  },
+  "cp313-cp313-macosx_10_13_x86_64": {
+    "derived_sha256": "b977a3a2aaeb702831a51f0af9c63f025eb0e82094492b9e9fefee3036c0a83e",
+    "sha256": "ef5fe6b7db3f501c56000ba8fe7c7e1a35ca1d45824fbeb95a67daa85cff4dbe",
+    "url": "https://files.pythonhosted.org/packages/08/bc/578ab2eaa04705a8978bd9be0fe15c3d43a8fc95097c4f7e39540e79e4fa/pillow-13.0.0-cp313-cp313-macosx_10_13_x86_64.whl"
+  },
+  "cp313-cp313-macosx_11_0_arm64": {
+    "derived_sha256": "6dd8e38ed0d3b96feb46fdff5145d5d9abb6b6af90e7cf80ced2e2197dc4b6c3",
+    "sha256": "f11a3c1358bb3c68012a7b1f41b223c3db9f7bfde90b481df028cfe1c3363313",
+    "url": "https://files.pythonhosted.org/packages/98/c8/ccede3dcc4f274b80fb49199eed1ef34ba05566c8b71976b9d1f111da2e3/pillow-13.0.0-cp313-cp313-macosx_11_0_arm64.whl"
+  },
+  "cp313-cp313-manylinux_2_27_aarch64.manylinux_2_28_aarch64": {
+    "derived_sha256": "d14bff10f3d86e17846c68e72bf9f748a02341d78a7faedaf65db9dae2463559",
+    "sha256": "19b66ca0a4d25cc0200b381ce824c7ea090db61427315e73cfb05dbf1b35c369",
+    "url": "https://files.pythonhosted.org/packages/fb/3c/cd0770e96d20bfd990db024bcbd43897ff3e88da1f4782cf90ea231b1d4f/pillow-13.0.0-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl"
+  },
+  "cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64": {
+    "derived_sha256": "9c238e25b8e2c7fd59aacd340e14046e73cf27dd55f5d4905d671796623bb5a7",
+    "sha256": "5f56499c1a74d2b862beb0c33b8016f99d095858455df9d21583bbbc1c15b582",
+    "url": "https://files.pythonhosted.org/packages/ef/fe/f5cdaa2d1c4086e757430f368c271a58ee29cfe7378e7ae7b9d964015c25/pillow-13.0.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+  },
+  "cp313-cp313-musllinux_1_2_aarch64": {
+    "derived_sha256": "5b2616acbe955bee2a7c16d584992a7debdf09c220cc9b0f6b92b8adca20adef",
+    "sha256": "a2a14cd73d5e6c927f644b0110ee81f59c4ef506259ec9183904747f2caacc81",
+    "url": "https://files.pythonhosted.org/packages/fb/b5/a54f6d44adbcd23737c8c12953f42be107e4cca64e247c0ca3a5b563061c/pillow-13.0.0-cp313-cp313-musllinux_1_2_aarch64.whl"
+  },
+  "cp313-cp313-musllinux_1_2_x86_64": {
+    "derived_sha256": "6af2b6d4c3e98f62fb6f6dc6063695e85a7adc68e6ef917b2ada865b9d958fad",
+    "sha256": "08b826a9bf1265c76de04a42061d61ea6b109418b7826f28ff1ecdfaa26c5502",
+    "url": "https://files.pythonhosted.org/packages/e6/b4/9e6c1207c21b2e91db0d15c16d30f3701ce5add1bd4da0e787761e66cb6e/pillow-13.0.0-cp313-cp313-musllinux_1_2_x86_64.whl"
+  },
+  "cp314-cp314-macosx_10_15_x86_64": {
+    "derived_sha256": "d4b524d8b434e35ac6d73a27ee5890fa80d9537224168aeddc79d19ebfb72157",
+    "sha256": "49c12af515073e9bf511e4ef736743bf70d531a643668722279314b937742ba4",
+    "url": "https://files.pythonhosted.org/packages/84/a1/be060135d85187b25fa8b2573786c0e45c62ae27527fff5257675eb97f4a/pillow-13.0.0-cp314-cp314-macosx_10_15_x86_64.whl"
+  },
+  "cp314-cp314-macosx_11_0_arm64": {
+    "derived_sha256": "ce87ec9d3857948d84b60a3a3f9dfe86b79eb30d2cf54ebe3bb5f3eb79aeb072",
+    "sha256": "d9b0a2bee3f3e03e9f29057aedb807dbf1e1d96ee1b9d0f422d9db6c8583271d",
+    "url": "https://files.pythonhosted.org/packages/b5/f4/0bf6f1ac9ba7ee2ffe9914aeb410a1035a0c1a3c42f122388d7fc950bc4b/pillow-13.0.0-cp314-cp314-macosx_11_0_arm64.whl"
+  },
+  "cp314-cp314-manylinux_2_27_aarch64.manylinux_2_28_aarch64": {
+    "derived_sha256": "ac85b320bbd86f31da87df27b24639744d799a345cbe8c712b715daa47ebcff2",
+    "sha256": "5933fcea5a5ba64c686f55c886a115cbfd92f2900460784a1e79909fdbafd7b6",
+    "url": "https://files.pythonhosted.org/packages/83/16/b603274617b3e6728da3a0133d4fba1ea8d7fbe0c4ea5fef9cbffa398b8b/pillow-13.0.0-cp314-cp314-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl"
+  },
+  "cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64": {
+    "derived_sha256": "fcac46c7c6d52ac8aa768ffea416c089a7314053f96d0c104aa3892cc8ac659f",
+    "sha256": "e91c2b1cbeae768c98752e67e717e283d68dae45717b41f2d91eaee648e37b7d",
+    "url": "https://files.pythonhosted.org/packages/1d/f2/1371707ce438ba9a43f9d24089828494ec6f9396e28cd7903aa704dd6306/pillow-13.0.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+  },
+  "cp314-cp314-musllinux_1_2_aarch64": {
+    "derived_sha256": "593187399013c81f5051f49e6e6fd2da1207838817e18ccfdb85e9f0949d3ae6",
+    "sha256": "7f6299e494e46253d40c34653cac369412f44ca53b5f85d848d3f95b1ed0546c",
+    "url": "https://files.pythonhosted.org/packages/b9/a9/62cf68587f910bc87c5951bcb6e9430c7643a65076adf5f18b4bf350e2bd/pillow-13.0.0-cp314-cp314-musllinux_1_2_aarch64.whl"
+  },
+  "cp314-cp314-musllinux_1_2_x86_64": {
+    "derived_sha256": "155d45dafbb7e0edf9f62e1e59dd7dfab3990a35284093a16654a87246e1952d",
+    "sha256": "f9bd7d260d986f3553518c5d723544346fa48031f8aef3265d786aeb59845bc0",
+    "url": "https://files.pythonhosted.org/packages/6c/c9/9e9b48178649730299be0bafbf5f810a5b6977538f5a92d47e4ba5f5d608/pillow-13.0.0-cp314-cp314-musllinux_1_2_x86_64.whl"
+  },
+  "cp314-cp314t-macosx_10_15_x86_64": {
+    "derived_sha256": "e21396cc86c492fdbb0baca81c322c894bae697b8edb615cd35fded1c5bd2450",
+    "sha256": "7b999816b5850a35ada08443e6e03945f1f6488144a83afe2d37b240a552aafa",
+    "url": "https://files.pythonhosted.org/packages/97/73/a53502f731f6c84805a4ce87a8881e86d07a65aee64728b900d112dc703e/pillow-13.0.0-cp314-cp314t-macosx_10_15_x86_64.whl"
+  },
+  "cp314-cp314t-macosx_11_0_arm64": {
+    "derived_sha256": "1559bd3c0edf0dcfc0261a6966f55a5ad2f7dc89d78db5efaad7f3191ce245c8",
+    "sha256": "67871a13cf47275201553b536c025da777f997fa562a19eb798af4ad4b97c18f",
+    "url": "https://files.pythonhosted.org/packages/21/50/7e949959a56b5559c78ef172b70fc6025706acb289f3f648a15329e4fa6f/pillow-13.0.0-cp314-cp314t-macosx_11_0_arm64.whl"
+  },
+  "cp314-cp314t-manylinux_2_27_aarch64.manylinux_2_28_aarch64": {
+    "derived_sha256": "f537db5738f3388a52f8e02063e533bb9b9ea33db37f629a2c290661d7a55e27",
+    "sha256": "e8ca8f69b7c77fa96dad99f8638c1fc4f1c0bed4acaa1baf7a3c31bdb80a0ab1",
+    "url": "https://files.pythonhosted.org/packages/c9/52/43ded0ac08e77e39d17bd6d894162572201b5e8fdc4a022b14c55a1960a4/pillow-13.0.0-cp314-cp314t-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl"
+  },
+  "cp314-cp314t-manylinux_2_27_x86_64.manylinux_2_28_x86_64": {
+    "derived_sha256": "8e055718c2b7abc283def33f31f49236514aa020edd84f815eddd3bfc690ee18",
+    "sha256": "6bce6a29c3898191f4c9998e4d4e8f69790caeabde46e54da4bc235ce5bde683",
+    "url": "https://files.pythonhosted.org/packages/0d/2e/4a57ed216d5bf877387cba4d44c02aa87abe51ad2e06404aa6b597c4da39/pillow-13.0.0-cp314-cp314t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+  },
+  "cp314-cp314t-musllinux_1_2_aarch64": {
+    "derived_sha256": "41854b4ab25401425b1e033acce11d74bbc019c6c46d25ca8181539f4db4e09e",
+    "sha256": "816752a5ef76a80484c8c441c85593b7ea9304f6231fc5776ad1fbff7e773058",
+    "url": "https://files.pythonhosted.org/packages/5c/3d/2929b248e135752d63aaeabf53f6de797e905b7b6263f9c1e2adade20aba/pillow-13.0.0-cp314-cp314t-musllinux_1_2_aarch64.whl"
+  },
+  "cp314-cp314t-musllinux_1_2_x86_64": {
+    "derived_sha256": "54149e3ad11bb8aa5502ee245a8a1b227bdae5c755333f2b6c28504b357654a6",
+    "sha256": "5bdb38ba220b61b4ec31dd1046dea6b016d3c6850a23f43ed8b58332b2fc668e",
+    "url": "https://files.pythonhosted.org/packages/bc/33/fb0da992cf084ed1ee6ee05e96b6191e35c351eb707ca2df874feb24ce47/pillow-13.0.0-cp314-cp314t-musllinux_1_2_x86_64.whl"
+  },
+  "cp315-cp315-macosx_10_15_x86_64": {
+    "derived_sha256": "ad377c21a2e7fc5b4367d58792fa48f07699fee2ef6ae3e5ef79f7e3ccc6e6e2",
+    "sha256": "20722cd5375533ad754053363a80b8fb30c79d37930a6f7228030e237ce3bd5d",
+    "url": "https://files.pythonhosted.org/packages/ce/2b/00b5c3b401df538b5dbe311d3899730fae5ba1e21cb8b80a128887ac6747/pillow-13.0.0-cp315-cp315-macosx_10_15_x86_64.whl"
+  },
+  "cp315-cp315-macosx_11_0_arm64": {
+    "derived_sha256": "ce45f2be444e2fda6cb215dbf6269864b4b1df5ae4d3d1cc9b9b9264cbad799c",
+    "sha256": "04a63720f79e22fd54d897c233a68314c50ca0603360f54ce2bd5db8f0f43782",
+    "url": "https://files.pythonhosted.org/packages/72/f5/a6b0610f946e9b54ae888ba7ad29d6e2f8d9b11f69e212d70416b7186c09/pillow-13.0.0-cp315-cp315-macosx_11_0_arm64.whl"
+  },
+  "cp315-cp315-manylinux_2_27_aarch64.manylinux_2_28_aarch64": {
+    "derived_sha256": "e3806c49d8b56065b9c674d01580acbc6685c3565b7b95dd12b0bbabb89d7236",
+    "sha256": "4f8db54177035a2b5f717f94475b74907e12a96dc74f6d487f3966b0a4694071",
+    "url": "https://files.pythonhosted.org/packages/1e/d0/c0ff25bb0427ec70f32aac995453321fc3c4494a46c7292ff02d9d260b04/pillow-13.0.0-cp315-cp315-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl"
+  },
+  "cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64": {
+    "derived_sha256": "c1c37f11f96146a9b7731290a1e679b38f9121c14eb2e7f7c81e087de7dac91a",
+    "sha256": "8f36aa77f74b14a2103622b196402c71330e4e7cf4122ee45c854e9a01e0eecf",
+    "url": "https://files.pythonhosted.org/packages/85/11/e46fa0bcc0fc117f1eacc206b3d51f04d583fab328b4b740672d0438d83f/pillow-13.0.0-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+  },
+  "cp315-cp315-musllinux_1_2_aarch64": {
+    "derived_sha256": "b45453f753599d6725a510e3fde8f626170eb5c0e16afa7423e78ca1e992083b",
+    "sha256": "149a1c323ba366f90b48e6f1a6db6582eb50512df374588de56fc909abc0f0f3",
+    "url": "https://files.pythonhosted.org/packages/7c/53/2bdeca705f3a58679fa9201233193c86a30238340ca29b3a152c3fcc719b/pillow-13.0.0-cp315-cp315-musllinux_1_2_aarch64.whl"
+  },
+  "cp315-cp315-musllinux_1_2_x86_64": {
+    "derived_sha256": "db9a70d9188fcfdfa8d9ac8bd815e59c70fc5193b0a1eb8dd76cc75d56a10f57",
+    "sha256": "e892354a424b1e82a78ba16785822bdd40de06f19446a3d4a28047df1a4f8932",
+    "url": "https://files.pythonhosted.org/packages/14/de/3829030f209722ade3753bb456b805a0e7f885cf885b483407365c82e9ca/pillow-13.0.0-cp315-cp315-musllinux_1_2_x86_64.whl"
+  },
+  "cp315-cp315t-macosx_10_15_x86_64": {
+    "derived_sha256": "6b9e5a694f3a17694de1968a573950a9a57f6121bb8aafa2c15f953098dafdbe",
+    "sha256": "21c32061a5512dc13f87cc7303e120e4d77c2f70df89a35af0e3ce246e5ac57f",
+    "url": "https://files.pythonhosted.org/packages/23/16/e9120defdb8bff693b582d035312acc6f530cdc2bc5238a87f410efccd82/pillow-13.0.0-cp315-cp315t-macosx_10_15_x86_64.whl"
+  },
+  "cp315-cp315t-macosx_11_0_arm64": {
+    "derived_sha256": "96bbe3f598f91776d87f486fdd6926957071cf494e0c292a51c93d88130fa0b2",
+    "sha256": "1c774b9c0ba0d0b356f71530677b39028878a2cae5a93e0a13779cfd17120f88",
+    "url": "https://files.pythonhosted.org/packages/47/22/76faf2bb2448f48a84cf894c1e2bb1090d7d2b1aa521ece131cb2f05d631/pillow-13.0.0-cp315-cp315t-macosx_11_0_arm64.whl"
+  },
+  "cp315-cp315t-manylinux_2_27_aarch64.manylinux_2_28_aarch64": {
+    "derived_sha256": "a39fc09df5c5e5d6ff6ba2a7ba5fb8df81dba97124492716526b9fb4f23c75c1",
+    "sha256": "20822140c9a2ba9c5e42df342b0a892ab2e102fc0e3db967a133bb9ce3f898bb",
+    "url": "https://files.pythonhosted.org/packages/b3/64/0861ea4e03c50b14af9ed9dd8b9f388ab42f445c623a9fcbab19aef7aa55/pillow-13.0.0-cp315-cp315t-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl"
+  },
+  "cp315-cp315t-manylinux_2_27_x86_64.manylinux_2_28_x86_64": {
+    "derived_sha256": "44b234fcf8b5232910138400fe8967e38561533ee0b7f2d60af74cad5e5469f9",
+    "sha256": "ffea6b2986a797c84b6d1d27d4f43e0b83c73fc16281a930891cd237cf0d08fe",
+    "url": "https://files.pythonhosted.org/packages/5c/20/cd1e9b3f60a9f3d5ebe46da36955c26004092a501f7f2c42f9fcc26611bc/pillow-13.0.0-cp315-cp315t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+  },
+  "cp315-cp315t-musllinux_1_2_aarch64": {
+    "derived_sha256": "b65651aacb4ed6bc0d1e2f49c4567cf975bf0479cc1bb087172869fe4f147164",
+    "sha256": "05cd2cd39055d0b9650060e4513ef4a9a0aea870083950bd046a0d6490f93a22",
+    "url": "https://files.pythonhosted.org/packages/b6/ef/ffb0a2fc85690714fb7ac662956949645d57f15bf4426f520da361e7b6e3/pillow-13.0.0-cp315-cp315t-musllinux_1_2_aarch64.whl"
+  },
+  "cp315-cp315t-musllinux_1_2_x86_64": {
+    "derived_sha256": "2da14f85b931fc4a791f240c5cc8d9175915b7192b6be071eb15a9213e8492b5",
+    "sha256": "c6fd031333dedcad7ce3e03d244093f43504f209e86925ebdb2b868fa4037630",
+    "url": "https://files.pythonhosted.org/packages/e0/c2/6402ee3ccb3363aeed8fdb3f9fe56703ac5377a539f0b81b53999d7e121f/pillow-13.0.0-cp315-cp315t-musllinux_1_2_x86_64.whl"
+  }
+}
