@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -247,6 +248,11 @@ def _root(
         typer.echo(ctx.get_help(), color=ctx.color)
         raise typer.Exit(2)
     enforce_default_security()
+    if os.environ.get("INVARLOCK_NATIVE_CANONICAL", "0") != "0":
+        # Check the requested encoder before opening any evidence or starting work.
+        from invarlock._evidence_pack_values import _native_encoder
+
+        _native_encoder()
 
 
 @app.command(

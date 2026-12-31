@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Optionally accelerate canonical JSON encoding with a separately built
+  [host extension](runtime/native-canonical/README.md). The core wheel uses
+  Python by default. Both paths preserve the existing evidence formats.
+
 ### Changed
 
 - Replay retained judge measurements once when importing them. Preflight and
