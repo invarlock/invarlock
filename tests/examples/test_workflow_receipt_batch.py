@@ -159,28 +159,36 @@ def test_invalid_batch_configuration(batch):
 
 
 def test_failure_stops_new_admissions(batch, monkeypatch):
-    from concurrent.futures import Future
+    from concurrent.futures import Future, wait
     from contextlib import nullcontext
 
     submitted = []
+    pending = Future()
 
     class Pool:
         @staticmethod
         def submit(function, job, *_):
             submitted.append(job["id"])
+            if len(submitted) == 2:
+                return pending
             result = Future()
-            if len(submitted) == 1:
-                result.set_exception(ValueError("missing receipt"))
-            else:
-                result.set_result(job)
+            result.set_exception(ValueError("missing receipt"))
             return result
 
+    def wait_for_jobs(tasks, **kwargs):
+        # Finish the second job only when the verifier drains after the failure.
+        if "return_when" not in kwargs:
+            assert set(tasks) == {pending} and kwargs["timeout"] is None
+            pending.set_result(None)
+        return wait(tasks, **kwargs)
+
+    monkeypatch.setattr(verify_batch, "wait", wait_for_jobs)
     monkeypatch.setattr(
         verify_batch, "ProcessPoolExecutor", lambda **kw: nullcontext(Pool())
     )
     with pytest.raises(ValueError, match="missing receipt"):
         verify_batch.verify_batch(*batch, workers=2)
-    assert submitted == ["z", "a"]
+    assert submitted == ["z", "a"] and pending.done()
 
 
 @pytest.mark.parametrize(
@@ -257,17 +265,12 @@ def test_cli_returns_only_complete_results(batch, capsys):
     assert not capsys.readouterr().out
 
 
-@pytest.mark.parametrize("boundary", ["entry", "admit", "submit", "drain", "join"])
-@pytest.mark.parametrize("name", ["SIGINT", "SIGTERM"])
-def test_cli_stop_during_batch(monkeypatch, tmp_path, capsys, boundary, name):
-    from concurrent.futures import Future
-    from contextlib import contextmanager
+@pytest.fixture
+def signal_handlers(monkeypatch):
     from types import SimpleNamespace
 
     sig = verify_batch.signal
-    requested = getattr(sig, name)
-    saved = {sig.SIGINT: sig.default_int_handler, sig.SIGTERM: sig.SIG_DFL}
-    handlers = saved.copy()
+    handlers = {sig.SIGINT: sig.default_int_handler, sig.SIGTERM: sig.SIG_DFL}
     monkeypatch.setattr(
         verify_batch,
         "signal",
@@ -278,6 +281,46 @@ def test_cli_stop_during_batch(monkeypatch, tmp_path, capsys, boundary, name):
             )
         ),
     )
+    return handlers
+
+
+def test_serial_stop_preserves_ignored_signal(
+    batch, signal_handlers, monkeypatch, capsys
+):
+    sig = verify_batch.signal
+    signal_handlers[sig.SIGINT] = sig.SIG_IGN
+    saved = signal_handlers.copy()
+    replay = verify_batch._replay
+    completed = []
+
+    def stop_after_first(job, *paths):
+        assert signal_handlers[sig.SIGINT] == sig.SIG_IGN
+        row = replay(job, *paths)
+        completed.append(row["id"])
+        signal_handlers[sig.SIGTERM](sig.SIGTERM, None)
+        return row
+
+    monkeypatch.setattr(verify_batch, "_replay", stop_after_first)
+    args = list(map(str, command(batch)[2:-2]))  # Default to one worker.
+    with pytest.raises(SystemExit) as interrupted:
+        verify_batch.main(args, _standalone=True)
+    assert interrupted.value.code == 128 + sig.SIGTERM
+    assert completed == ["z"] and not capsys.readouterr().out
+    assert signal_handlers == saved
+
+
+@pytest.mark.parametrize("boundary", ["entry", "admit", "submit", "drain", "join"])
+@pytest.mark.parametrize("name", ["SIGINT", "SIGTERM"])
+def test_cli_stop_during_batch(
+    monkeypatch, tmp_path, capsys, boundary, name, signal_handlers
+):
+    from concurrent.futures import Future
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    requested = getattr(verify_batch.signal, name)
+    handlers = signal_handlers
+    saved = handlers.copy()
     jobs = [{"id": key} for key in "abc"]
     monkeypatch.setattr(verify_batch, "_inventory", lambda *_: jobs)
     submitted = []
